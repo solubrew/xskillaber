@@ -1,0 +1,2 @@
+Skillator is a skill writing package. That analyzes a python package and creates a skill template with cli.py functions
+so any package can import skillator and it gives it the 'tool skill' command that outputs a custom SKILL.md file.

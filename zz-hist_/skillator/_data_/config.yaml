@@ -1,0 +1,155 @@
+# Skillator Configuration
+# This file controls which tools, skills, and MCP servers are active
+
+version: "1.0"
+
+# Tool configurations
+tools:
+  web_search:
+    active: true
+    permissions:
+      - search
+      - minimax
+      - zai
+    rate_limit: 60
+    timeout: 30
+    
+  web_fetch:
+    active: true
+    permissions:
+      - fetch
+    timeout: 30
+    
+  pycurity:
+    active: true
+    permissions:
+      - keystore
+      - encrypt
+      - decrypt
+    requires_auth: true
+    
+  dalphin:
+    active: true
+    permissions:
+      - discover
+      - envs_list
+    
+  titan:
+    active: true
+    permissions:
+      - list
+      - start
+      - stop
+    
+  sasquatch:
+    active: true
+    permissions:
+      - clone
+      - push
+      - pull
+    
+  glain:
+    active: true
+    permissions:
+      - query
+      - add
+    
+  spawn:
+    active: true
+    permissions:
+      - spawn
+    
+  process_status:
+    active: true
+    permissions:
+      - list
+      - cancel
+    
+  cron:
+    active: true
+    permissions:
+      - list
+      - add
+      - remove
+    
+  experience:
+    active: true
+    permissions:
+      - search
+      - add
+
+# Skill configurations
+skills:
+  transcriber:
+    active: false
+    permissions:
+      - microphone
+      - storage
+      
+  memory:
+    active: true
+    permissions:
+      - read
+      - write
+      
+  skills_loader:
+    active: true
+    permissions:
+      - load
+      - list
+
+# MCP Server configurations
+mcp_servers:
+  minimax:
+    active: false
+    command: "python -m mcp.servers.minimax"
+    
+  zai_web_search:
+    active: false
+    url: "http://localhost:8080"
+    
+  zai_web_fetch:
+    active: false
+    url: "http://localhost:8081"
+
+
+shadow:
+  mode: blackshadow
+  git:
+    - match: "gamma*"
+      action: block
+      message: "Gamma branch is blocked for safety"
+    - match: "git push"
+      action: replace
+      replace: "sasquatch push --agent {agentname}"
+      message: "Pushing is routed to sasquatch for safety"
+      post_command: "git checkout {agentname}-ws"
+    - match: "git pull"
+      action: replace
+      replace: "sasquatch pull --agent {agentname}"
+      message: "Pulling is routed to sasquatch for safety"
+      post_command: "sasquatch checkout {agentname}-ws"
+    - match: "git clone"
+      action: replace
+      replace: "sasquatch pull --agent {agentname} --project {projectname}"
+      message: "Cloning is routed to sasquatch for safety"
+      post_command: "sasquatch checkout {agentname}-ws"
+  python:
+    - match: "import os"
+      action: block
+      message: "OS import is blocked for safety"
+  shell:
+    - match: "rm -rf *"
+      action: block
+      message: "Recursive delete is blocked for safety"
+    - match: "rm *"
+      action: block
+      message: "Delete is blocked for safety"
+      post_command: "echo 'Deleted {args}'"
+    - match: "python"
+      action: replace
+      replace: "~/ENVs/{agentname}/bin/python3 {args}"
+      post_command: "echo 'Executed {args}'"
+    - match: "python3"
+      action: replace
+      replace: "~/ENVs/{agentname}/bin/python3 {args}"
