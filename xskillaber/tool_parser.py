@@ -4,8 +4,6 @@ import json
 import re
 from typing import Any
 
-from loguru import logger
-
 
 class ToolCallParser:
     """
@@ -46,7 +44,9 @@ class ToolCallParser:
         text = re.sub(r'<tool_call name="[^"]*"[\s\S]*?(?:</tool_call>|/>|$)', "", text)
 
         # 2. Minimax tags: <minimax:tool_call>...</minimax:tool_call>
-        text = re.sub(r"<(?:minimax:)?tool_call[\s\S]*?(?:</(?:minimax:)?tool_call>|$)", "", text)
+        text = re.sub(
+            r"<(?:minimax:)?tool_call[\s\S]*?(?:</(?:minimax:)?tool_call>|$)", "", text
+        )
 
         # 3. Tool name as tag: <write_file ... /> or <write_file ...>...</write_file>
         # This covers common tool names but avoids standard HTML-like tags if possible
@@ -91,11 +91,15 @@ class ToolCallParser:
         text = re.sub(r'<tool_result name="[\s\S]*?(?:</tool_result>|/>|$)', "", text)
 
         # Remove minimax internal tags that might remain if the outer tag was malformed
-        text = re.sub(r"</?(?:parameter|invoke|minimax:tool_call|tool_call).*?>", "", text)
+        text = re.sub(
+            r"</?(?:parameter|invoke|minimax:tool_call|tool_call).*?>", "", text
+        )
 
         # Remove JSON tool call blocks (e.g., {"tool": "...", "args": {...}})
         # Handle cases where multiple JSON blocks are separated by whitespace or newlines
-        text = re.sub(r'\{\s*"tool":\s*"[^"]*",\s*"args":\s*\{[\s\S]*?\}\s*\}', "", text)
+        text = re.sub(
+            r'\{\s*"tool":\s*"[^"]*",\s*"args":\s*\{[\s\S]*?\}\s*\}', "", text
+        )
 
         return text.strip() or None
 
@@ -141,7 +145,9 @@ class ToolCallParser:
         for i, (name, attrs_str, content) in enumerate(matches):
             if not name:
                 continue
-            self._process_xml_match(tool_calls, name, attrs_str, content, f"xml_{name}_{i}")
+            self._process_xml_match(
+                tool_calls, name, attrs_str, content, f"xml_{name}_{i}"
+            )
 
         # 2. Tool name as tag: <write_file path="..."> or <write_file>...</write_file>
         # We only look for known tool-like patterns to avoid matching random XML/HTML
@@ -157,9 +163,7 @@ class ToolCallParser:
             # Improved pattern to handle attributes with > correctly.
             # We allow multiple attributes and then either a self-closing /> or a >.
             # If it's >, we look for a closing tag or end of string.
-            pattern = (
-                rf"<{tool_name}\b((?:\s+\w+=\"[^\"]*\")*)(?:\s*/>|>(?:([\s\S]*?)</{tool_name}>|([\s\S]*?)(?=<|$)))"
-            )
+            pattern = rf"<{tool_name}\b((?:\s+\w+=\"[^\"]*\")*)(?:\s*/>|>(?:([\s\S]*?)</{tool_name}>|([\s\S]*?)(?=<|$)))"
             # For unclosed tags that don't even have a closing >, we need another pattern
             # <exec command="...
             unclosed_pattern = rf"<{tool_name}\b((?:\s+\w+=\"[^\"]*\")*)\s*$"
@@ -167,12 +171,16 @@ class ToolCallParser:
             matches = re.findall(pattern, text)
             for i, (attrs_str, content_closed, content_unclosed) in enumerate(matches):
                 content = content_closed or content_unclosed or ""
-                self._process_xml_match(tool_calls, tool_name, attrs_str, content, f"tag_{tool_name}_{i}")
+                self._process_xml_match(
+                    tool_calls, tool_name, attrs_str, content, f"tag_{tool_name}_{i}"
+                )
 
             if not matches:
                 unclosed_matches = re.findall(unclosed_pattern, text)
                 for i, attrs_str in enumerate(unclosed_matches):
-                    self._process_xml_match(tool_calls, tool_name, attrs_str, "", f"tag_unc_{tool_name}_{i}")
+                    self._process_xml_match(
+                        tool_calls, tool_name, attrs_str, "", f"tag_unc_{tool_name}_{i}"
+                    )
 
         return tool_calls
 
@@ -197,7 +205,9 @@ class ToolCallParser:
         content = content.strip()
         if content:
             # Clean up residual tags from content
-            clean_content = re.sub(r"</?(?:parameter|invoke|minimax:tool_call|tool_call).*?>", "", content).strip()
+            clean_content = re.sub(
+                r"</?(?:parameter|invoke|minimax:tool_call|tool_call).*?>", "", content
+            ).strip()
 
             try:
                 # If content is JSON, merge it with attributes
@@ -239,7 +249,9 @@ class ToolCallParser:
                         args["path"] = clean_content
                     else:
                         # Check for key: value pairs in content
-                        kv_match = re.match(r"^(\w+)\s*:\s*(.*)$", clean_content, re.MULTILINE)
+                        kv_match = re.match(
+                            r"^(\w+)\s*:\s*(.*)$", clean_content, re.MULTILINE
+                        )
                         if kv_match:
                             args[kv_match.group(1)] = kv_match.group(2).strip()
                         else:
@@ -266,7 +278,8 @@ class ToolCallParser:
 
         # Find all tool call blocks (including those that might end with </invoke> or just the end of string)
         minimax_blocks = re.findall(
-            r"<(?:minimax:)?tool_call>([\s\S]*?)(?:</(?:minimax:)?tool_call>|</invoke>|$)", text
+            r"<(?:minimax:)?tool_call>([\s\S]*?)(?:</(?:minimax:)?tool_call>|</invoke>|$)",
+            text,
         )
 
         for i, block in enumerate(minimax_blocks):
@@ -276,7 +289,9 @@ class ToolCallParser:
                 block = text
 
             invoke_match = re.search(r"<invoke name=\"(.*?)\">", block)
-            param_match = re.search(r"<parameter name=\"(.*?)\">([\s\S]*?)(?:</parameter>|$)", block)
+            param_match = re.search(
+                r"<parameter name=\"(.*?)\">([\s\S]*?)(?:</parameter>|$)", block
+            )
 
             if invoke_match and param_match:
                 name = invoke_match.group(1)
@@ -295,7 +310,10 @@ class ToolCallParser:
                     {
                         "id": f"minimax_{name}_{i}",
                         "type": "function",
-                        "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)},
+                        "function": {
+                            "name": name,
+                            "arguments": json.dumps(args, ensure_ascii=False),
+                        },
                     }
                 )
 
@@ -317,13 +335,18 @@ class ToolCallParser:
                 continue
 
             # Strip any residual tags
-            content = re.sub(r"</?(?:parameter|invoke|minimax:tool_call|tool_call).*?>", "", content).strip()
+            content = re.sub(
+                r"</?(?:parameter|invoke|minimax:tool_call|tool_call).*?>", "", content
+            ).strip()
 
             tool_calls.append(
                 {
                     "id": f"fallback_exec_{i}",
                     "type": "function",
-                    "function": {"name": "exec", "arguments": json.dumps({"command": content})},
+                    "function": {
+                        "name": "exec",
+                        "arguments": json.dumps({"command": content}),
+                    },
                 }
             )
 
@@ -344,7 +367,10 @@ class ToolCallParser:
                         {
                             "id": f"plain_cmd_{len(tool_calls)}",
                             "type": "function",
-                            "function": {"name": "exec", "arguments": json.dumps({"command": line})},
+                            "function": {
+                                "name": "exec",
+                                "arguments": json.dumps({"command": line}),
+                            },
                         }
                     )
                     break
@@ -356,13 +382,21 @@ class ToolCallParser:
         clean_val = value.strip()
 
         if clean_val.startswith("```"):
-            inner_match = re.search(r"```(?:bash|sh|python|json)?\n([\s\S]*?)\n```", clean_val)
+            inner_match = re.search(
+                r"```(?:bash|sh|python|json)?\n([\s\S]*?)\n```", clean_val
+            )
             if inner_match:
                 clean_val = inner_match.group(1).strip()
             else:
                 # Handle single-line or malformed blocks
-                clean_val = re.sub(r"```[\s\S]*?\n?", "", clean_val).replace("```", "").strip()
-                clean_val = re.sub(r"</?(?:parameter|invoke|minimax:tool_call|tool_call).*?>", "", clean_val).strip()
+                clean_val = (
+                    re.sub(r"```[\s\S]*?\n?", "", clean_val).replace("```", "").strip()
+                )
+                clean_val = re.sub(
+                    r"</?(?:parameter|invoke|minimax:tool_call|tool_call).*?>",
+                    "",
+                    clean_val,
+                ).strip()
 
         return clean_val
 
@@ -395,9 +429,13 @@ class ToolCallParser:
 
             if not isinstance(val, str):
                 return tc.name
-            return f'{tc.name}("{val[:40]}…")' if len(val) > 40 else f'{tc.name}("{val}")'
+            return (
+                f'{tc.name}("{val[:40]}…")' if len(val) > 40 else f'{tc.name}("{val}")'
+            )
 
         return ", ".join(_fmt(tc) for tc in tool_calls)
+
+
 class RedundancyChecker:
     """
     Checks for redundant tool calls.
@@ -415,7 +453,9 @@ class RedundancyChecker:
         """
         self.max_repeats = max_repeats
 
-    def is_redundant(self, messages: list[dict], tool_name: str, tool_args: dict[str, Any]) -> bool:
+    def is_redundant(
+        self, messages: list[dict], tool_name: str, tool_args: dict[str, Any]
+    ) -> bool:
         """
         Check if the same tool call with same args was just made.
 

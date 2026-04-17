@@ -3,10 +3,10 @@
 from typing import Any, TYPE_CHECKING
 from loguru import logger
 
-from senbot.agent.tools.base import Tool
+from xskillaber.tools.base import Tool
 
 if TYPE_CHECKING:
-    from senbot.agent.agent_loop import AgentLoop
+    from xskillaber.agent_loop import AgentLoop
 
 
 class SubagentBusStatusReportTool(Tool):
@@ -55,7 +55,7 @@ class SubagentBusStatusReportTool(Tool):
         if not self._agent_loop:
             return "Agent loop not available."
 
-        subagent_bus_manager = getattr(self._agent_loop, 'subagent_bus_manager', None)
+        subagent_bus_manager = getattr(self._agent_loop, "subagent_bus_manager", None)
         if not subagent_bus_manager:
             return "SubagentBusManager not available."
 

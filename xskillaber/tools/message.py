@@ -2,8 +2,8 @@
 
 from typing import Any, Awaitable, Callable
 
-from senbot.agent.tools.base import Tool
-from senbot.agent.tools.mixins import ToolValidationMixin, ToolSchemaMixin
+from xskillaber.tools.base import Tool
+from xskillaber.tools.mixins import ToolValidationMixin, ToolSchemaMixin
 from senbot.bus.events import OutboundMessage
 
 
@@ -23,13 +23,17 @@ class MessageTool(Tool, ToolValidationMixin, ToolSchemaMixin):
         self._default_message_id = default_message_id
         self._sent_in_turn: bool = False
 
-    def set_context(self, channel: str, chat_id: str, message_id: str | None = None) -> None:
+    def set_context(
+        self, channel: str, chat_id: str, message_id: str | None = None
+    ) -> None:
         """Set the current message context."""
         self._default_channel = channel
         self._default_chat_id = chat_id
         self._default_message_id = message_id
 
-    def set_send_callback(self, callback: Callable[[OutboundMessage], Awaitable[None]]) -> None:
+    def set_send_callback(
+        self, callback: Callable[[OutboundMessage], Awaitable[None]]
+    ) -> None:
         """Set the callback for sending messages."""
         self._send_callback = callback
 
@@ -52,23 +56,23 @@ class MessageTool(Tool, ToolValidationMixin, ToolSchemaMixin):
             "properties": {
                 "content": {
                     "type": "string",
-                    "description": "The message content to send"
+                    "description": "The message content to send",
                 },
                 "channel": {
                     "type": "string",
-                    "description": "Optional: target channel (telegram, discord, etc.)"
+                    "description": "Optional: target channel (telegram, discord, etc.)",
                 },
                 "chat_id": {
                     "type": "string",
-                    "description": "Optional: target chat/user ID"
+                    "description": "Optional: target chat/user ID",
                 },
                 "media": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Optional: list of file paths to attach (images, audio, documents)"
-                }
+                    "description": "Optional: list of file paths to attach (images, audio, documents)",
+                },
             },
-            "required": ["content"]
+            "required": ["content"],
         }
 
     async def execute(
@@ -78,7 +82,7 @@ class MessageTool(Tool, ToolValidationMixin, ToolSchemaMixin):
         chat_id: str | None = None,
         message_id: str | None = None,
         media: list[str] | None = None,
-        **kwargs: Any
+        **kwargs: Any,
     ) -> str:
         channel = channel or self._default_channel
         chat_id = chat_id or self._default_chat_id
@@ -97,7 +101,7 @@ class MessageTool(Tool, ToolValidationMixin, ToolSchemaMixin):
             media=media or [],
             metadata={
                 "message_id": message_id,
-            }
+            },
         )
 
         try:

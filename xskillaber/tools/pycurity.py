@@ -2,17 +2,18 @@
 """
 ---
 <(META)>:
-	docid:
-	name: pycurity
-	description: >
-		Senbot tool wrapping the pycurity security library.
-		Covers: key-store, encryption, hashing, entity extraction,
-		validation, memory inspection, and SSH/sync utilities.
-	version: 0.1.0.0.0.0
-	authority: filesystem
-	security: seclvl2
-	<(WT)>: -32
+        docid:
+        name: pycurity
+        description: >
+                Senbot tool wrapping the pycurity security library.
+                Covers: key-store, encryption, hashing, entity extraction,
+                validation, memory inspection, and SSH/sync utilities.
+        version: 0.1.0.0.0.0
+        authority: filesystem
+        security: seclvl2
+        <(WT)>: -32
 """
+
 # -*- coding: utf-8 -*
 # ======================================Standard Library Modules======================================================||
 from os.path import dirname, join
@@ -21,7 +22,7 @@ from typing import Any, Dict, Optional
 from loguru import logger
 
 # ======================================Solutions Brewer Library Modules==============================================||
-from senbot.agent.tools.base import Tool
+from xskillaber.tools.base import Tool
 
 # ====================================================================================================================||
 here = join(dirname(__file__), "")
@@ -125,25 +126,70 @@ class PycurityTool(Tool):
                     ],
                     "description": "Security action to perform.",
                 },
-                "service": {"type": "string", "description": "Keystore service/key name."},
-                "value": {"type": "string", "description": "Value to store or encrypt/decrypt."},
-                "key": {"type": "string", "description": "Encryption key (hex, base64, or PEM string)."},
+                "service": {
+                    "type": "string",
+                    "description": "Keystore service/key name.",
+                },
+                "value": {
+                    "type": "string",
+                    "description": "Value to store or encrypt/decrypt.",
+                },
+                "key": {
+                    "type": "string",
+                    "description": "Encryption key (hex, base64, or PEM string).",
+                },
                 "nonce": {"type": "string", "description": "AES nonce (hex string)."},
-                "auth_tag": {"type": "string", "description": "AES auth tag (hex string)."},
-                "password": {"type": "string", "description": "Password for password-based encryption or hashing."},
-                "salt": {"type": "string", "description": "Salt for password-based operations (hex string)."},
-                "public_pem": {"type": "string", "description": "RSA public key PEM string."},
-                "private_pem": {"type": "string", "description": "RSA private key PEM string."},
-                "text": {"type": "string", "description": "Text to extract entities from or validate."},
-                "hash_value": {"type": "string", "description": "Hash to verify against."},
-                "keysize": {"type": "integer", "description": "Key size in bits/bytes (default varies by action)."},
-                "device": {"type": "string", "description": "SSH config alias for ssh_forward/ssh_sync."},
+                "auth_tag": {
+                    "type": "string",
+                    "description": "AES auth tag (hex string).",
+                },
+                "password": {
+                    "type": "string",
+                    "description": "Password for password-based encryption or hashing.",
+                },
+                "salt": {
+                    "type": "string",
+                    "description": "Salt for password-based operations (hex string).",
+                },
+                "public_pem": {
+                    "type": "string",
+                    "description": "RSA public key PEM string.",
+                },
+                "private_pem": {
+                    "type": "string",
+                    "description": "RSA private key PEM string.",
+                },
+                "text": {
+                    "type": "string",
+                    "description": "Text to extract entities from or validate.",
+                },
+                "hash_value": {
+                    "type": "string",
+                    "description": "Hash to verify against.",
+                },
+                "keysize": {
+                    "type": "integer",
+                    "description": "Key size in bits/bytes (default varies by action).",
+                },
+                "device": {
+                    "type": "string",
+                    "description": "SSH config alias for ssh_forward/ssh_sync.",
+                },
                 "user": {"type": "string", "description": "SSH username."},
                 "ip": {"type": "string", "description": "Remote IP address."},
-                "localport": {"type": "integer", "description": "Local port for SSH forward."},
-                "remoteport": {"type": "integer", "description": "Remote port for SSH forward."},
+                "localport": {
+                    "type": "integer",
+                    "description": "Local port for SSH forward.",
+                },
+                "remoteport": {
+                    "type": "integer",
+                    "description": "Remote port for SSH forward.",
+                },
                 "frm": {"type": "string", "description": "Source path for ssh_sync."},
-                "to": {"type": "string", "description": "Destination path for ssh_sync."},
+                "to": {
+                    "type": "string",
+                    "description": "Destination path for ssh_sync.",
+                },
                 "locale": {
                     "type": "string",
                     "description": "Locale for postal validation (default: unitedstatesofamerica).",
@@ -164,7 +210,11 @@ class PycurityTool(Tool):
         if action == "keystore_get":
             ks = self._get_keystore()
             val = ks.get(kw["service"])
-            return val if val is not None else f"No key found for service '{kw['service']}'"
+            return (
+                val
+                if val is not None
+                else f"No key found for service '{kw['service']}'"
+            )
 
         if action == "keystore_set":
             ks = self._get_keystore()
@@ -183,7 +233,12 @@ class PycurityTool(Tool):
             key_raw = kw.get("key")
             key = bytes.fromhex(key_raw) if key_raw else create_symmetric_aes_key()
             ct, nonce, tag = encrypt_aes(kw["value"], key)
-            return f"ciphertext: {ct.hex()}\n" f"nonce: {nonce.hex()}\n" f"auth_tag: {tag.hex()}\n" f"key: {key.hex()}"
+            return (
+                f"ciphertext: {ct.hex()}\n"
+                f"nonce: {nonce.hex()}\n"
+                f"auth_tag: {tag.hex()}\n"
+                f"key: {key.hex()}"
+            )
 
         if action == "decrypt_aes":
             from pycurity.pycrypt import decrypt_aes
@@ -201,7 +256,9 @@ class PycurityTool(Tool):
             from pycurity.pycrypt import encrypt_fernet, create_private_fernet_key
 
             key = kw.get("key") or create_private_fernet_key().decode()
-            ct = encrypt_fernet(kw["value"], key.encode() if isinstance(key, str) else key)
+            ct = encrypt_fernet(
+                kw["value"], key.encode() if isinstance(key, str) else key
+            )
             return f"ciphertext: {ct.decode()}\nkey: {key if isinstance(key, str) else key.decode()}"
 
         if action == "decrypt_fernet":
@@ -233,7 +290,9 @@ class PycurityTool(Tool):
         if action == "decrypt_password":
             from pycurity.pycrypt import decrypt_password
 
-            result = decrypt_password(bytes.fromhex(kw["value"]), kw["password"], kw["salt"])
+            result = decrypt_password(
+                bytes.fromhex(kw["value"]), kw["password"], kw["salt"]
+            )
             return result.decode() if isinstance(result, bytes) else str(result)
 
         # ── Hashing ───────────────────────────────────────────────────────────

@@ -18,20 +18,20 @@ import asyncio
 import json
 from typing import Any, Optional
 
-from senbot.agent.tools.base import Tool
+from xskillaber.tools.base import Tool
 
 
 class TitanTool(Tool):
     """Tool for managing Docker containers via Titan.
-    
+
     Provides a unified interface for container lifecycle management
     including create, start, stop, restart, remove, logs, inspect,
     stats, and exec operations.
-    
+
     Attributes:
         name: Tool identifier ("titan")
         description: Human-readable description
-    
+
     Example:
         >>> tool = TitanTool()
         >>> await tool.execute(action="list")
@@ -61,72 +61,84 @@ class TitanTool(Tool):
                 "action": {
                     "type": "string",
                     "enum": [
-                        "list", "start", "stop", "restart", "remove",
-                        "logs", "inspect", "stats", "exists", "is_running",
-                        "create", "exec"
+                        "list",
+                        "start",
+                        "stop",
+                        "restart",
+                        "remove",
+                        "logs",
+                        "inspect",
+                        "stats",
+                        "exists",
+                        "is_running",
+                        "create",
+                        "exec",
                     ],
-                    "description": "Container action to perform"
+                    "description": "Container action to perform",
                 },
                 "container_name": {
                     "type": "string",
-                    "description": "Name of the container"
+                    "description": "Name of the container",
                 },
                 "image": {
                     "type": "string",
-                    "description": "Docker image for create action"
+                    "description": "Docker image for create action",
                 },
                 "command": {
                     "type": "string",
-                    "description": "Command to execute (for exec action)"
+                    "description": "Command to execute (for exec action)",
                 },
                 "detach": {
                     "type": "boolean",
                     "default": False,
-                    "description": "Run container in detached mode"
+                    "description": "Run container in detached mode",
                 },
                 "force": {
                     "type": "boolean",
                     "default": False,
-                    "description": "Force action (for remove)"
+                    "description": "Force action (for remove)",
                 },
                 "tail": {
                     "type": "integer",
                     "default": 100,
-                    "description": "Number of log lines to retrieve"
+                    "description": "Number of log lines to retrieve",
                 },
                 "timeout": {
                     "type": "integer",
                     "default": 10,
-                    "description": "Timeout for stop/restart"
-                }
+                    "description": "Timeout for stop/restart",
+                },
             },
-            "required": ["action"]
+            "required": ["action"],
         }
 
     def _import_titan(self) -> Any:
         """Import Titan Container class.
-        
+
         Returns:
             Container class from titan.containers
-            
+
         Raises:
             ImportError: If Titan is not installed
         """
         try:
             from titan.containers import Container
+
             return Container
         except ImportError:
             raise ImportError(
                 "Titan not installed. Install with: pip install morg-titan"
             )
 
-    def _list_containers(self, container_class: Any, all_containers: bool = False) -> list[str]:
+    def _list_containers(
+        self, container_class: Any, all_containers: bool = False
+    ) -> list[str]:
         """List containers (blocking call).
-        
+
         Args:
             container_class: Titan Container class
             all_containers: Include stopped containers
-            
+
         Returns:
             List of container names
         """
@@ -143,10 +155,10 @@ class TitanTool(Tool):
         force: bool = False,
         tail: int = 100,
         timeout: int = 10,
-        **kwargs
+        **kwargs,
     ) -> str:
         """Execute Titan container action.
-        
+
         Args:
             action: Action to perform (list, start, stop, etc.)
             container_name: Name of container (required for most actions)
@@ -156,10 +168,10 @@ class TitanTool(Tool):
             force: Force action (for remove)
             tail: Number of log lines (for logs)
             timeout: Timeout in seconds (for stop/restart)
-            
+
         Returns:
             Result string from the operation
-            
+
         Raises:
             ImportError: If Titan is not installed
             ValueError: If required parameters are missing
@@ -229,7 +241,7 @@ class TitanTool(Tool):
                 name=container_name,
                 image=image,
                 command=command,
-                detach=detach
+                detach=detach,
             )
             return f"Created: {created.name if created else 'Failed'}"
 
@@ -238,7 +250,7 @@ class TitanTool(Tool):
                 raise ValueError("command required for exec action")
             result = await asyncio.to_thread(container.exec_run, command)
             if result:
-                return result.output.decode('utf-8')
+                return result.output.decode("utf-8")
             return "Execution failed"
 
         return f"Unknown action: {action}"
@@ -246,14 +258,14 @@ class TitanTool(Tool):
 
 async def quick_container(action: str, name: str, **kwargs) -> str:
     """Quick container operation helper.
-    
+
     Convenience function for simple container operations.
-    
+
     Args:
         action: Action to perform
         name: Container name
         **kwargs: Additional arguments
-        
+
     Returns:
         Result string from operation
     """

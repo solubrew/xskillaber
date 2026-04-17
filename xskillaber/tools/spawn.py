@@ -2,10 +2,10 @@
 
 from typing import Any, TYPE_CHECKING
 
-from senbot.agent.tools.base import Tool
+from xskillaber.tools.base import Tool
 
 if TYPE_CHECKING:
-    from senbot.agent.subagents.subagent import SubagentManager
+    from xskillaber.subagents.subagent import SubagentManager
 
 
 class SpawnTool(Tool):

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Optional, List, Dict
 from loguru import logger
 
 if TYPE_CHECKING:
-    from senbot.agent.tools.registry import ToolRegistry
+    from xskillaber.tools.registry import ToolRegistry
     from senbot.config.schema import MindotConfig
 
 from mindot.models import OwlModel
@@ -92,9 +92,21 @@ class MindOTIntegration:
             "target": "importance_evaluation",
             "content": content,
             "criteria": [
-                {"name": "risk", "weight": 0.5, "description": "Risk of making a wrong choice automatically"},
-                {"name": "reversibility", "weight": 0.3, "description": "Ease of undoing the action"},
-                {"name": "cost", "weight": 0.2, "description": "Financial or resource cost of the decision"},
+                {
+                    "name": "risk",
+                    "weight": 0.5,
+                    "description": "Risk of making a wrong choice automatically",
+                },
+                {
+                    "name": "reversibility",
+                    "weight": 0.3,
+                    "description": "Ease of undoing the action",
+                },
+                {
+                    "name": "cost",
+                    "weight": 0.2,
+                    "description": "Financial or resource cost of the decision",
+                },
             ],
             "options": [
                 {"name": "auto_move", "description": "Proceed without asking user"},
@@ -115,7 +127,10 @@ class MindOTIntegration:
             move_forward = False
             importance = 1.0 - confidence if outcome == "auto_move" else confidence
 
-            if outcome == "auto_move" and importance < self.config.high_importance_threshold:
+            if (
+                outcome == "auto_move"
+                and importance < self.config.high_importance_threshold
+            ):
                 move_forward = True
 
             return {
@@ -147,11 +162,22 @@ class MindOTIntegration:
             "tool": "wiggum",
             "task": task,
             "criteria": [
-                {"name": "is_coding", "weight": 0.6, "description": "Is this a pure coding or bug fix task?"},
-                {"name": "testability", "weight": 0.4, "description": "Can this task be easily verified with tests?"},
+                {
+                    "name": "is_coding",
+                    "weight": 0.6,
+                    "description": "Is this a pure coding or bug fix task?",
+                },
+                {
+                    "name": "testability",
+                    "weight": 0.4,
+                    "description": "Can this task be easily verified with tests?",
+                },
             ],
             "options": [
-                {"name": "use_wiggum", "description": "Deploy Ralph Wiggum specialized loop"},
+                {
+                    "name": "use_wiggum",
+                    "description": "Deploy Ralph Wiggum specialized loop",
+                },
                 {"name": "standard_loop", "description": "Use standard agent loop"},
             ],
         }
@@ -270,7 +296,10 @@ class MindOTIntegration:
             return {"available": True, "error": str(e)}
 
     def evaluate_options_advanced(
-        self, context: Dict[str, Any], options: List[Dict[str, Any]], criteria: Optional[List[Dict[str, Any]]] = None
+        self,
+        context: Dict[str, Any],
+        options: List[Dict[str, Any]],
+        criteria: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """
         Use AdvancedDecisionMethod to evaluate options with Owl/Metrologic.
@@ -287,7 +316,9 @@ class MindOTIntegration:
             return {"available": False}
 
         try:
-            result = self._advanced_method.decide(context=context, options=options, criteria=criteria)
+            result = self._advanced_method.decide(
+                context=context, options=options, criteria=criteria
+            )
 
             return {
                 "available": True,
@@ -319,7 +350,9 @@ class MindOTIntegration:
             return {"available": False}
 
         try:
-            result = self._ensemble_method.vote(methods=methods, context=context, options=options)
+            result = self._ensemble_method.vote(
+                methods=methods, context=context, options=options
+            )
 
             return {
                 "available": True,

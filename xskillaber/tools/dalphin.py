@@ -8,14 +8,12 @@ Wraps the `dalphin` module to give the agent full visibility into:
 - Credential/pycurity key listing
 """
 
-
 import json
 from pathlib import Path
 from typing import Any
 
-from senbot.agent.tools.base import Tool
-from senbot.agent.tools.mixins import ToolValidationMixin, ToolSchemaMixin
-
+from xskillaber.tools.base import Tool
+from xskillaber.tools.mixins import ToolValidationMixin, ToolSchemaMixin
 
 _ACTIONS = """
 Actions
@@ -124,7 +122,9 @@ class DalphinTool(Tool, ToolValidationMixin, ToolSchemaMixin):
             kwargs.pop("action", None)
             return await self._dispatch(action, **kwargs)
         except ImportError:
-            return "❌ dalphin module not found. " "Install it with: pip install dalphin"
+            return (
+                "❌ dalphin module not found. " "Install it with: pip install dalphin"
+            )
         except Exception as exc:
             return f"❌ dalphin error ({action}): {exc}"
 
@@ -149,7 +149,11 @@ class DalphinTool(Tool, ToolValidationMixin, ToolSchemaMixin):
         if agent_override:
             # Patch dalphin's workspace resolution to honour --name
             home = Path.home()
-            dot_name = agent_override if agent_override.startswith(".") else f".{agent_override}"
+            dot_name = (
+                agent_override
+                if agent_override.startswith(".")
+                else f".{agent_override}"
+            )
             workspace_root = home / dot_name
             return {
                 "agent": agent_override,
@@ -225,7 +229,11 @@ class DalphinTool(Tool, ToolValidationMixin, ToolSchemaMixin):
             if not env:
                 return "❌ envs_rebuild requires env=<name>"
             ok = dalphin.rebuild_environment(env)
-            return f"✅ Rebuild succeeded for '{env}'" if ok else f"❌ Rebuild failed for '{env}'"
+            return (
+                f"✅ Rebuild succeeded for '{env}'"
+                if ok
+                else f"❌ Rebuild failed for '{env}'"
+            )
 
         # ── symlinks_list ─────────────────────────────────────────────
         if action == "symlinks_list":

@@ -4,10 +4,10 @@ import subprocess
 from typing import Any, TYPE_CHECKING
 from loguru import logger
 
-from senbot.agent.tools.base import Tool
+from xskillaber.tools.base import Tool
 
 if TYPE_CHECKING:
-    from senbot.agent.zmq_integration import ZMQManager
+    from xskillaber.zmq_integration import ZMQManager
 
 
 class SpawnSubagentTool(Tool):
@@ -30,7 +30,9 @@ class SpawnSubagentTool(Tool):
     - Enables estimation, review, and metrics
     """
 
-    def __init__(self, zmq_manager: "ZMQManager | None" = None, send_callback: Any = None):
+    def __init__(
+        self, zmq_manager: "ZMQManager | None" = None, send_callback: Any = None
+    ):
         self._zmq_manager = zmq_manager
         self._origin_channel = "cli"
         self._origin_chat_id = "direct"
@@ -42,7 +44,9 @@ class SpawnSubagentTool(Tool):
 
     def set_context(self, channel: str, chat_id: str) -> None:
         """Set the origin context for result notifications."""
-        logger.info("[SPAWN_TOOL] set_context called: channel={}, chat_id={}", channel, chat_id)
+        logger.info(
+            "[SPAWN_TOOL] set_context called: channel={}, chat_id={}", channel, chat_id
+        )
         self._origin_channel = channel
         self._origin_chat_id = chat_id
 
@@ -108,11 +112,17 @@ class SpawnSubagentTool(Tool):
             subagent_id = self._zmq_manager.spawn_subagent(
                 name=display_label,
                 capabilities=["web_search", "filesystem", "shell", "execute"],
-                metadata={"task": task, "label": display_label, "axn_task_id": axn_task_id},
+                metadata={
+                    "task": task,
+                    "label": display_label,
+                    "axn_task_id": axn_task_id,
+                },
             )
 
             if not subagent_id:
-                await self._update_axn_task(axn_task_id, status="failed", error="Failed to spawn subagent")
+                await self._update_axn_task(
+                    axn_task_id, status="failed", error="Failed to spawn subagent"
+                )
                 return "❌ Failed to spawn subagent via SubagentBus."
 
             # Step 2: Delegate the task to the subagent
@@ -125,7 +135,9 @@ class SpawnSubagentTool(Tool):
             if not delegate_result:
                 # Clean up: kill the subagent since delegation failed
                 self._zmq_manager.kill_subagent(subagent_id)
-                await self._update_axn_task(axn_task_id, status="failed", error="Failed to delegate task")
+                await self._update_axn_task(
+                    axn_task_id, status="failed", error="Failed to delegate task"
+                )
                 return "❌ Failed to delegate task to subagent."
 
             # Step 3: Track the subagent with AXN task ID
@@ -155,22 +167,28 @@ class SpawnSubagentTool(Tool):
 
             # Step 5: Update AXN task to complete
             await self._update_axn_task(
-                axn_task_id,
-                status="complete",
-                result=result_summary
+                axn_task_id, status="complete", result=result_summary
             )
 
             # Step 6: Send completion notification to user
-            logger.info("[NOTIFY] About to call _notify_completion for subagent {}", subagent_id)
+            logger.info(
+                "[NOTIFY] About to call _notify_completion for subagent {}", subagent_id
+            )
             await self._notify_completion(
                 subagent_id=subagent_id,
                 label=display_label,
                 result=result_summary,
             )
-            logger.info("[NOTIFY] _notify_completion completed for subagent {}", subagent_id)
+            logger.info(
+                "[NOTIFY] _notify_completion completed for subagent {}", subagent_id
+            )
 
             # Step 7: Return result to user
-            task_id_for_log = delegate_result.get("task_id") if isinstance(delegate_result, dict) else "unknown"
+            task_id_for_log = (
+                delegate_result.get("task_id")
+                if isinstance(delegate_result, dict)
+                else "unknown"
+            )
             logger.info(
                 "ZMQ subagent completed [{}] for task: {} (AXN: {})",
                 task_id_for_log,
@@ -195,11 +213,17 @@ class SpawnSubagentTool(Tool):
             # Use AXN CLI to create a task
             result = subprocess.run(
                 [
-                    "python3", "-m", "axn.cli", "add",
+                    "python3",
+                    "-m",
+                    "axn.cli",
+                    "add",
                     label,
-                    "--stream", "subagent",
-                    "--priority", "normal",
-                    "--description", f"ZMQ Subagent: {task[:100]}"
+                    "--stream",
+                    "subagent",
+                    "--priority",
+                    "normal",
+                    "--description",
+                    f"ZMQ Subagent: {task[:100]}",
                 ],
                 cwd="/home/solubrew/.senbot/workspace/projects/axn",
                 capture_output=True,
@@ -208,7 +232,7 @@ class SpawnSubagentTool(Tool):
             )
             if result.returncode == 0:
                 # Extract task ID from output (format: "Created task: TSKXX")
-                for line in result.stdout.split('\n'):
+                for line in result.stdout.split("\n"):
                     if "TSK" in line:
                         return line.strip().split()[-1]
             logger.warning(f"Failed to create AXN task: {result.stderr}")
@@ -216,18 +240,24 @@ class SpawnSubagentTool(Tool):
             logger.warning(f"AXN task creation failed: {e}")
         return f"subagent_{label[:8]}"
 
-    async def _update_axn_task(self, axn_task_id: str, status: str = "active", error: str = None, result: str = None) -> None:
+    async def _update_axn_task(
+        self,
+        axn_task_id: str,
+        status: str = "active",
+        error: str = None,
+        result: str = None,
+    ) -> None:
         """Update AXN task status."""
         try:
             if axn_task_id.startswith("subagent_"):
                 return  # Skip if not a real AXN task
-            
+
             cmd = ["update", axn_task_id, "--status", status]
             if error:
                 cmd.extend(["--notes", error])
             if result:
                 cmd.extend(["--notes", f"Result: {result}"])
-            
+
             subprocess.run(
                 ["python3", "-m", "axn.cli"] + cmd,
                 cwd="/home/solubrew/.senbot/workspace/projects/axn",
@@ -252,11 +282,11 @@ class SpawnSubagentTool(Tool):
         - Result notification when the subagent completes
         - Lifecycle tracking (Task #70)
         - Status monitoring (Task #71)
-        
+
         Also updates the AXN task with subagent info.
         """
         # Store tracking info in ZMQManager for lifecycle management
-        if not hasattr(self._zmq_manager, '_tracked_subagents'):
+        if not hasattr(self._zmq_manager, "_tracked_subagents"):
             self._zmq_manager._tracked_subagents = {}
 
         self._zmq_manager._tracked_subagents[subagent_id] = {
@@ -285,23 +315,28 @@ class SpawnSubagentTool(Tool):
         result: str,
     ) -> None:
         """Send completion notification to the user via Telegram."""
-        logger.info("[NOTIFY] _notify_completion called: subagent_id={}, send_callback={}", 
-                    subagent_id, "SET" if self._send_callback else "NOT SET")
-        
+        logger.info(
+            "[NOTIFY] _notify_completion called: subagent_id={}, send_callback={}",
+            subagent_id,
+            "SET" if self._send_callback else "NOT SET",
+        )
+
         if not self._send_callback:
-            logger.warning("[NOTIFY] No send_callback configured, skipping notification")
+            logger.warning(
+                "[NOTIFY] No send_callback configured, skipping notification"
+            )
             return
 
         # Get origin info from tracked subagent
         tracked = {}
-        if hasattr(self._zmq_manager, '_tracked_subagents'):
+        if hasattr(self._zmq_manager, "_tracked_subagents"):
             tracked = self._zmq_manager._tracked_subagents.get(subagent_id, {})
 
         channel = tracked.get("origin_channel", self._origin_channel)
         chat_id = tracked.get("origin_chat_id", self._origin_chat_id)
 
         logger.info("[NOTIFY] channel={}, chat_id={}", channel, chat_id)
-        
+
         if not channel or not chat_id:
             logger.warning("[NOTIFY] No channel/chat_id for notification")
             return
@@ -315,14 +350,21 @@ class SpawnSubagentTool(Tool):
 
         try:
             from senbot.bus.events import OutboundMessage
+
             msg = OutboundMessage(
                 channel=channel,
                 chat_id=chat_id,
                 content=notification,
-                metadata={"subagent_id": subagent_id, "type": "subagent_completion"}
+                metadata={"subagent_id": subagent_id, "type": "subagent_completion"},
             )
-            logger.info("[NOTIFY] About to call send_callback with OutboundMessage: channel={}, chat_id={}", channel, chat_id)
+            logger.info(
+                "[NOTIFY] About to call send_callback with OutboundMessage: channel={}, chat_id={}",
+                channel,
+                chat_id,
+            )
             await self._send_callback(msg)
-            logger.info("[NOTIFY] Sent completion notification for subagent {}", subagent_id)
+            logger.info(
+                "[NOTIFY] Sent completion notification for subagent {}", subagent_id
+            )
         except Exception as e:
             logger.error("[NOTIFY] Failed to send completion notification: {}", e)

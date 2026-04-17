@@ -4,13 +4,13 @@ import yaml
 from pathlib import Path
 from typing import Any
 
-from senbot.agent.tools.base import Tool
+from xskillaber.tools.base import Tool
 
 
 class TaskProgressTool(Tool):
     """
     Tool for subagents to document their progress in task YAML files.
-    
+
     This ensures task status survives restarts and provides an audit trail.
     """
 
@@ -65,25 +65,25 @@ class TaskProgressTool(Tool):
     ) -> str:
         """Update task file with progress."""
         import datetime
-        
+
         # Find the task file
         task_file = None
         for f in self.axn_tasks_dir.glob("*.yaml"):
             if task_keyword.lower() in f.name.lower() and "-complete" not in f.name:
                 task_file = f
                 break
-        
+
         if not task_file:
             return f"Task file not found for keyword: {task_keyword}"
-        
+
         # Read current content
         with open(task_file, "r") as f:
             task_data = yaml.safe_load(f) or {}
-        
+
         # Update progress
         if "progress_log" not in task_data:
             task_data["progress_log"] = []
-        
+
         entry = {
             "timestamp": datetime.datetime.now().isoformat(),
             "progress": progress,
@@ -91,15 +91,15 @@ class TaskProgressTool(Tool):
         }
         if notes:
             entry["notes"] = notes
-        
+
         task_data["progress_log"].append(entry)
-        
+
         # Update main status if complete
         if status == "complete":
             task_data["status"] = "complete"
-        
+
         # Write back
         with open(task_file, "w") as f:
             yaml.dump(task_data, f, default_flow_style=False)
-        
+
         return f"Progress saved to {task_file.name}: {progress[:100]}..."

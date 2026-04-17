@@ -8,8 +8,8 @@ try:
 except ImportError:
     ContextEngine = None  # type: ignore
 
-from senbot.agent.tools.base import Tool
-from senbot.agent.tools.mixins import ToolValidationMixin, ToolSchemaMixin
+from xskillaber.tools.base import Tool
+from xskillaber.tools.mixins import ToolValidationMixin, ToolSchemaMixin
 
 _ACTIONS = """
 Actions
@@ -109,7 +109,14 @@ def _query_action(self, text, metadata_filter, use_hybrid, use_overlay, **kwargs
             continue
         if content.strip().startswith("{"):
             continue
-        skip_patterns = ['"document_type"', '"pages"', '"profile_manager"', '"data": {', '"meta_data"', '"file_path"']
+        skip_patterns = [
+            '"document_type"',
+            '"pages"',
+            '"profile_manager"',
+            '"data": {',
+            '"meta_data"',
+            '"file_path"',
+        ]
         if any(p in content[:500] for p in skip_patterns):
             continue
         filtered_results.append(r)
@@ -167,7 +174,9 @@ def _link_docs_action(self, doc_id, doc_id_b, **kwargs):
 def _ingest_action(self, source, source_type, metadata, **kwargs):
     if not source or not source_type:
         return "Error: 'source' and 'source_type' (url/file/api) are required for 'ingest'."
-    result = self._engine.ingest(source=source, source_type=source_type, metadata=metadata)
+    result = self._engine.ingest(
+        source=source, source_type=source_type, metadata=metadata
+    )
     return f"Ingestion complete: {result}"
 
 
@@ -273,7 +282,9 @@ def _graph_add_action(self, doc_id, **kwargs):
     if doc_id is None:
         return "Error: 'doc_id' is required for 'graph_add'."
     if not self._engine._ensure_graph():
-        return "SQuirL graph store not available. Check SQuirL/Graph connection settings."
+        return (
+            "SQuirL graph store not available. Check SQuirL/Graph connection settings."
+        )
     doc = self._engine.db.get_document(doc_id)
     if not doc:
         return f"Document {doc_id} not found."
@@ -306,12 +317,20 @@ def _graph_paths_action(self, entity, entity_b, **kwargs):
     # SQuirL doesn't have find_paths, so we do a simple traversal
     related_a = self._engine.graph.get_related_entities(entity)
     related_b = self._engine.graph.get_related_entities(entity_b)
-    
+
     # Find common entities
-    entities_a = {r.get("entity", {}).get("name") for r in related_a if isinstance(r.get("entity"), dict)}
-    entities_b = {r.get("entity", {}).get("name") for r in related_b if isinstance(r.get("entity"), dict)}
+    entities_a = {
+        r.get("entity", {}).get("name")
+        for r in related_a
+        if isinstance(r.get("entity"), dict)
+    }
+    entities_b = {
+        r.get("entity", {}).get("name")
+        for r in related_b
+        if isinstance(r.get("entity"), dict)
+    }
     common = entities_a & entities_b
-    
+
     if common:
         return f"Paths between '{entity}' and '{entity_b}' via: {list(common)}"
     return f"No paths found between '{entity}' and '{entity_b}'."
@@ -320,7 +339,9 @@ def _graph_paths_action(self, entity, entity_b, **kwargs):
 async def _close_context_action(self, task, success, result, entity, doc_id, **kwargs):
     if not task:
         return "Error: 'task' is required for 'close_context'."
-    return await self.close_context(task=task, success=success, result=result, entity=entity, linked_doc_id=doc_id)
+    return await self.close_context(
+        task=task, success=success, result=result, entity=entity, linked_doc_id=doc_id
+    )
 
 
 # Action dispatch table
@@ -368,7 +389,9 @@ class GlainTool(Tool, ToolValidationMixin, ToolSchemaMixin):
         use_hybrid: bool = True,
         use_overlay: bool = False,
     ):
-        self._engine = ContextEngine(db_path=db_path, device=device, model_name=model_name)
+        self._engine = ContextEngine(
+            db_path=db_path, device=device, model_name=model_name
+        )
         self._default_use_hybrid = use_hybrid
         self._default_use_overlay = use_overlay
 
@@ -380,7 +403,8 @@ class GlainTool(Tool, ToolValidationMixin, ToolSchemaMixin):
     def description(self) -> str:
         return (
             "Interact with the Glain context engine for long-term knowledge management. "
-            "Use it to query, add, summarize, and manage knowledge storage and graphs.\n\n" + _ACTIONS
+            "Use it to query, add, summarize, and manage knowledge storage and graphs.\n\n"
+            + _ACTIONS
         )
 
     @property

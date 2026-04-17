@@ -21,8 +21,7 @@ import os
 from pathlib import Path
 from typing import Any, Optional
 
-from senbot.agent.tools.base import Tool
-
+from xskillaber.tools.base import Tool
 
 # Default GitVein fileserver path
 DEFAULT_FILESERVER = "file:///mnt/overse/SBST01/vein"
@@ -31,68 +30,73 @@ DEFAULT_WORKING_BRANCH = "gamma"
 
 def _get_default_workspace(agent: str | None = None) -> Path:
     """Get default workspace based on agent name.
-    
+
     Uses dynamic workspace resolution via dalphin when available,
     falls back to environment-based derivation.
-    
+
     Args:
         agent: Agent name passed via --caller argument. If provided, overrides env var.
-        
+
     Returns:
         Path to the agent's workspace projects directory
     """
     # Try dynamic resolution via dalphin first (CODING_STANDARDS compliant)
     try:
         from dalphin import get_workspace_paths
+
         paths = get_workspace_paths(agent)
         return paths.get("projects_dir")
     except ImportError:
         pass
-    
+
     # Fallback: derive from environment variable or parameter
-    agent_name = agent or os.environ.get('SENBOT_AGENT_NAME', 'orin')
-    
+    agent_name = agent or os.environ.get("SENBOT_AGENT_NAME", "orin")
+
     # Try to get from environment variable if set
-    env_workspace = os.environ.get(f'{agent_name.upper()}_WORKSPACE')
+    env_workspace = os.environ.get(f"{agent_name.upper()}_WORKSPACE")
     if env_workspace:
         return Path(env_workspace) / "projects"
-    
+
     # Final fallback - this is the hardcoded part we can't avoid without dalphin
     return Path(f"/home/solubrew/.{agent_name}/workspace/projects")
 
 
 def _get_gitlocal_path(workspace: Path, agent: str | None = None) -> Path:
     """Get the path to sasquatch gitlocal module.
-    
+
     Uses dynamic workspace resolution to find gitlocal.py across
     known agent workspaces.
-    
+
     Args:
         workspace: The primary workspace Path object
         agent: Agent name to derive fallback workspace paths
-        
+
     Returns:
         Path to gitlocal.py
-        
+
     Raises:
         ImportError: If Sasquatch GitLocal is not found in any location
     """
     # Build list of workspaces to search using dynamic resolution
     agent_workspaces: list[Path] = []
-    
+
     # Primary workspace (where the agent is running)
     if workspace:
         agent_workspaces.append(workspace)
-    
+
     # Try dynamic resolution via dalphin for additional workspaces
     try:
         from dalphin import get_workspace_paths
-        
+
         # Add known agent workspaces dynamically
-        known_agents = ['morg', 'orin', 'arthr', 'gwen']
+        known_agents = ["morg", "orin", "arthr", "gwen"]
         for known_agent in known_agents:
             # Skip if same as primary
-            if workspace and str(workspace) == f"/home/solubrew/.{known_agent}/workspace/projects":
+            if (
+                workspace
+                and str(workspace)
+                == f"/home/solubrew/.{known_agent}/workspace/projects"
+            ):
                 continue
             # Try to get workspace path for each known agent
             try:
@@ -104,38 +108,42 @@ def _get_gitlocal_path(workspace: Path, agent: str | None = None) -> Path:
                 pass
     except ImportError:
         # Fallback to hardcoded paths if dalphin not available
-        known_agents = ['morg', 'orin', 'arthr', 'gwen']
+        known_agents = ["morg", "orin", "arthr", "gwen"]
         for known_agent in known_agents:
             ws = Path(f"/home/solubrew/.{known_agent}/workspace/projects")
             if ws not in agent_workspaces:
                 agent_workspaces.append(ws)
-    
+
     # Search all workspaces for gitlocal.py
     for ws in agent_workspaces:
         local_path = ws / "sasquatch" / "sasquatch" / "distribution" / "gitlocal.py"
         if local_path.exists():
             return local_path
-    
+
     # Final fallback: try to import installed package (may fail due to dependency issues)
     try:
         import sasquatch
+
         pkg_path = Path(sasquatch.__file__).parent / "distribution" / "gitlocal.py"
         if pkg_path.exists():
             return pkg_path
     except ImportError:
         pass
-    
+
     # Construct search paths for error message
-    searched = [str(ws / "sasquatch/sasquatch/distribution/gitlocal.py") for ws in agent_workspaces]
+    searched = [
+        str(ws / "sasquatch/sasquatch/distribution/gitlocal.py")
+        for ws in agent_workspaces
+    ]
     raise ImportError(f"Sasquatch GitLocal not found. Searched: {searched}")
 
 
 class SasquatchTool(Tool):
     """Tool for package distribution via Sasquatch GitLocal.
-    
+
     Provides a unified interface for package distribution using the
     GitLocal workflow with GitVein repositories.
-    
+
     Attributes:
         name: Tool identifier ("sasquatch")
         description: Human-readable description
@@ -143,7 +151,7 @@ class SasquatchTool(Tool):
         workspace: Local workspace path for repositories
         working_branch: Development branch
         head_branch: Integration/release branch
-    
+
     Example:
         >>> tool = SasquatchTool(workspace=Path("/home/solubrew/.orin/workspace/projects"))
         >>> await tool.execute(action="clone", repo="senbot")
@@ -152,7 +160,7 @@ class SasquatchTool(Tool):
 
     def __init__(self, workspace: Path | None = None, agent: str | None = None):
         """Initialize SasquatchTool with dynamic settings.
-        
+
         Args:
             workspace: Optional workspace path. If not provided, derives from
                       SENBOT_AGENT_NAME environment variable or defaults to ~/.orin/
@@ -189,68 +197,76 @@ class SasquatchTool(Tool):
                 "action": {
                     "type": "string",
                     "enum": [
-                        "clone", "sync", "push", "pull", "build",
-                        "get_version", "status", "commit"
+                        "clone",
+                        "sync",
+                        "push",
+                        "pull",
+                        "build",
+                        "get_version",
+                        "status",
+                        "commit",
                     ],
-                    "description": "Distribution action to perform"
+                    "description": "Distribution action to perform",
                 },
                 "agent": {
                     "type": "string",
-                    "description": "Agent name (e.g., 'morg', 'arthr'). REQUIRED - enforces branch workflow."
+                    "description": "Agent name (e.g., 'morg', 'arthr'). REQUIRED - enforces branch workflow.",
                 },
                 "repo": {
                     "type": "string",
-                    "description": "Repository name (e.g., 'senbot', 'titan', 'sasquatch')"
+                    "description": "Repository name (e.g., 'senbot', 'titan', 'sasquatch')",
                 },
                 "branch": {
                     "type": "string",
-                    "description": "Git branch to use (default: <agent>-ws)"
+                    "description": "Git branch to use (default: <agent>-ws)",
                 },
                 "distribution": {
                     "type": "string",
                     "enum": ["wheel", "sdist", "both"],
                     "default": "wheel",
-                    "description": "Package type to build"
+                    "description": "Package type to build",
                 },
                 "message": {
                     "type": "string",
-                    "description": "Commit message for commit action"
+                    "description": "Commit message for commit action",
                 },
                 "force": {
                     "type": "boolean",
                     "default": False,
-                    "description": "Force push/overwrite"
-                }
+                    "description": "Force push/overwrite",
+                },
             },
-            "required": ["action", "agent"]
+            "required": ["action", "agent"],
         }
 
     def _import_gitlocal(self) -> Any:
         """Import GitLocalDistribution class.
-        
+
         Loads the module directly to avoid full sasquatch dependency chain.
-        
+
         Returns:
             GitLocalDistribution class
-            
+
         Raises:
             ImportError: If Sasquatch GitLocal is not available
         """
         gitlocal_path = _get_gitlocal_path(self.workspace, self.agent)
-        
+
         try:
-            spec = importlib.util.spec_from_file_location("gitlocal_module", gitlocal_path)
+            spec = importlib.util.spec_from_file_location(
+                "gitlocal_module", gitlocal_path
+            )
             if spec is None or spec.loader is None:
                 raise ImportError(f"Cannot load spec from {gitlocal_path}")
-            
+
             gitlocal_module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(gitlocal_module)
-            
+
             return gitlocal_module.GitLocalDistribution(
                 fileserver=self.fileserver,
                 working_dir=str(self.workspace),
                 working_branch=self.working_branch,
-                head_branch=self.head_branch
+                head_branch=self.head_branch,
             )
         except FileNotFoundError:
             raise ImportError(
@@ -262,17 +278,17 @@ class SasquatchTool(Tool):
 
     def _validate_repo(self, repo: Optional[str], repo_path: Optional[Path]) -> None:
         """Validate repository parameters.
-        
+
         Args:
             repo: Repository name
             repo_path: Full path to repository
-            
+
         Raises:
             ValueError: If repository is not found or path doesn't exist
         """
         if not repo:
             raise ValueError("repo parameter is required")
-        
+
         if repo_path and not repo_path.exists():
             raise ValueError(
                 f"Repository not found at {repo_path}. Use 'clone' action first."
@@ -287,10 +303,10 @@ class SasquatchTool(Tool):
         distribution: str = "wheel",
         message: Optional[str] = None,
         force: bool = False,
-        **kwargs
+        **kwargs,
     ) -> str:
         """Execute Sasquatch distribution action.
-        
+
         Args:
             action: Action to perform (clone, push, pull, build, etc.)
             agent: Agent name (REQUIRED). Enforces branch workflow.
@@ -300,15 +316,15 @@ class SasquatchTool(Tool):
             distribution: Package type to build (wheel/sdist/both)
             message: Commit message (required for commit action)
             force: Force push/overwrite
-            
+
         Returns:
             Result string from the operation
-            
+
         Raises:
             ImportError: If Sasquatch is not available
             ValueError: If required parameters are missing or invalid
             RuntimeError: If the operation fails
-            
+
         Note:
             This tool ENFORCES the workflow rule: agent always works on
             <agent>-ws branch, pushes to GitVein on <agent>-ws, and never
@@ -321,18 +337,18 @@ class SasquatchTool(Tool):
                 "This enforces the workflow: agent works on <agent>-ws branch, "
                 "pushes to GitVein on <agent>-ws, never to gamma."
             )
-        
+
         # Update workspace if agent is provided and differs from stored agent
         if agent and agent != self.agent:
             self.agent = agent
             self.workspace = _get_default_workspace(agent)
-        
+
         # Enforce branch is always <agent>-ws
         working_branch = f"{agent}-ws"
-        
+
         gitlocal = self._import_gitlocal()
         branch = branch or working_branch
-        
+
         # Double-check we're not trying to push to gamma (any form)
         if branch in ("gamma", "gamma-ws"):
             raise ValueError(
@@ -340,14 +356,14 @@ class SasquatchTool(Tool):
                 "AGENT workflow: push to <agent>-ws only (e.g., 'morg-ws'). "
                 "USER merges from <agent>-ws to gamma."
             )
-        
+
         repo_path = self.workspace / repo if repo else None
 
         # Actions that don't require repo
         if action == "clone":
             if not repo:
                 raise ValueError("repo parameter required for clone action")
-            
+
             result = await asyncio.to_thread(
                 gitlocal.clone, repo, branch=working_branch
             )
@@ -388,14 +404,12 @@ class SasquatchTool(Tool):
                 gitlocal.build_package,
                 repo_path,
                 distribution=distribution,
-                output_dir=str(repo_path / "dist")
+                output_dir=str(repo_path / "dist"),
             )
             return f"Built {distribution}: {artifact.name} (v{version})"
 
         if action == "get_version":
-            version = await asyncio.to_thread(
-                gitlocal.get_version_from_git, repo_path
-            )
+            version = await asyncio.to_thread(gitlocal.get_version_from_git, repo_path)
             commit = await asyncio.to_thread(
                 gitlocal.get_commit_hash, repo_path, short=True
             )
@@ -406,7 +420,7 @@ class SasquatchTool(Tool):
             current_branch = await asyncio.to_thread(
                 gitlocal.get_current_branch, repo_path
             )
-            files = status.get('modified', [])
+            files = status.get("modified", [])
             return (
                 f"Branch: {current_branch}\n"
                 f"Dirty: {status.get('is_dirty', False)}\n"
@@ -416,7 +430,7 @@ class SasquatchTool(Tool):
         if action == "commit":
             if not message:
                 raise ValueError("message parameter required for commit action")
-            
+
             commit_hash = await asyncio.to_thread(
                 gitlocal.add_all_and_commit, repo_path, message
             )
@@ -437,14 +451,14 @@ class SasquatchTool(Tool):
 
 async def quick_distribute(action: str, repo: Optional[str] = None, **kwargs) -> str:
     """Quick distribution helper.
-    
+
     Convenience function for simple distribution operations.
-    
+
     Args:
         action: Action to perform
         repo: Repository name
         **kwargs: Additional arguments
-        
+
     Returns:
         Result string from operation
     """

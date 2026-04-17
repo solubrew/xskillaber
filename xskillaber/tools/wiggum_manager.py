@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from loguru import logger
 
 if TYPE_CHECKING:
-    from senbot.agent.tools.registry import ToolRegistry
+    from xskillaber.tools.registry import ToolRegistry
     from senbot.bus.queue import MessageBus
 
 
@@ -80,7 +80,9 @@ class WiggumManager:
             except Exception as e:
                 logger.warning("Failed to create AXN task: {}", e)
 
-    async def _run_with_retry(self, args: dict, max_retries: int = 3, base_delay: int = 2) -> str:
+    async def _run_with_retry(
+        self, args: dict, max_retries: int = 3, base_delay: int = 2
+    ) -> str:
         """Run wiggum tool with exponential backoff retry."""
         wiggum_tool = self.tools.get("wiggum")
         if not wiggum_tool:
@@ -94,7 +96,9 @@ class WiggumManager:
             except Exception as e:
                 if attempt < max_retries - 1:
                     delay = base_delay * (2**attempt)
-                    logger.warning(f"WigumHammer attempt {attempt+1} failed: {e}. Retrying in {delay}s...")
+                    logger.warning(
+                        f"WigumHammer attempt {attempt+1} failed: {e}. Retrying in {delay}s..."
+                    )
                     await asyncio.sleep(delay)
                 else:
                     raise
@@ -109,7 +113,11 @@ class WiggumManager:
                 await glain_tool.execute(
                     action="add",
                     text=f"WigumHammer Task Result\n\nTask: {task}\nResult: {result}",
-                    metadata={"task_id": task_id, "type": "wiggum", "status": "completed"},
+                    metadata={
+                        "task_id": task_id,
+                        "type": "wiggum",
+                        "status": "completed",
+                    },
                 )
             except Exception as e:
                 logger.warning("Failed to store to Glain: {}", e)
@@ -128,7 +136,9 @@ class WiggumManager:
             except Exception as e:
                 logger.warning("Failed to update AXN task: {}", e)
 
-    async def _send_notification(self, task_id: str, result: str, channel: str, chat_id: str) -> None:
+    async def _send_notification(
+        self, task_id: str, result: str, channel: str, chat_id: str
+    ) -> None:
         """Send completion notification via Telegram."""
         from senbot.bus.events import OutboundMessage
 
@@ -144,7 +154,9 @@ class WiggumManager:
         except Exception as e:
             logger.warning("Failed to send notification: {}", e)
 
-    async def _handle_failure(self, task_id: str, error: str, channel: str, chat_id: str) -> None:
+    async def _handle_failure(
+        self, task_id: str, error: str, channel: str, chat_id: str
+    ) -> None:
         """Handle task failure."""
         from senbot.bus.events import OutboundMessage
 
@@ -155,10 +167,14 @@ class WiggumManager:
         axn_tool = self.tools.get("axn")
         if axn_tool:
             try:
-                await axn_tool.execute(action="update", task_id=task_id, status="failed", result=error)
+                await axn_tool.execute(
+                    action="update", task_id=task_id, status="failed", result=error
+                )
             except OSError:
                 pass
         try:
-            await self.bus.publish_outbound(OutboundMessage(channel=channel, chat_id=chat_id, content=error_msg))
+            await self.bus.publish_outbound(
+                OutboundMessage(channel=channel, chat_id=chat_id, content=error_msg)
+            )
         except OSError:
             pass

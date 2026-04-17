@@ -3,8 +3,7 @@
 from typing import Any, Dict, Optional
 from loguru import logger
 
-from senbot.agent.tools.base import Tool
-
+from xskillaber.tools.base import Tool
 
 _ACTIONS = """
 Actions
@@ -24,7 +23,9 @@ class WiggumClockTool(Tool):
     Ideally used in the planning phase of a project.
     """
 
-    def __init__(self, mindot_tool: Optional[Any] = None, glain_tool: Optional[Any] = None):
+    def __init__(
+        self, mindot_tool: Optional[Any] = None, glain_tool: Optional[Any] = None
+    ):
         self._mindot = mindot_tool
         self._glain = glain_tool
         super().__init__()
@@ -38,7 +39,8 @@ class WiggumClockTool(Tool):
         return (
             "Decompose a complex task into a structured hierarchy of sub-tasks. "
             "Uses MindOT to evaluate feasibility and priority of each chunk. "
-            "Returns a structured plan (Project -> Operation -> Job -> Task).\n\n" + _ACTIONS
+            "Returns a structured plan (Project -> Operation -> Job -> Task).\n\n"
+            + _ACTIONS
         )
 
     @property
@@ -46,7 +48,10 @@ class WiggumClockTool(Tool):
         return {
             "type": "object",
             "properties": {
-                "task": {"type": "string", "description": "The complex task to decompose."},
+                "task": {
+                    "type": "string",
+                    "description": "The complex task to decompose.",
+                },
                 "depth": {
                     "type": "integer",
                     "description": "How many levels deep to decompose (default: 2).",
@@ -60,7 +65,9 @@ class WiggumClockTool(Tool):
             "required": ["task"],
         }
 
-    async def execute(self, task: str, depth: int = 2, context: Optional[str] = None, **kwargs: Any) -> str:
+    async def execute(
+        self, task: str, depth: int = 2, context: Optional[str] = None, **kwargs: Any
+    ) -> str:
         """Executes the task decomposition loop."""
         logger.info(f"WiggumClock: Decomposing task: {task[:50]}...")
 
@@ -89,9 +96,15 @@ class WiggumClockTool(Tool):
             # Phase 2: Persist the plan to Glain
             if self._glain:
                 try:
-                    meta = {"type": "task_decomposition", "original_task": task[:100], "source": "wiggum_clock"}
+                    meta = {
+                        "type": "task_decomposition",
+                        "original_task": task[:100],
+                        "source": "wiggum_clock",
+                    }
                     await self._glain.execute(
-                        action="add", text=f"Decomposition Plan for: {task}\n\n{mindot_res}", metadata=meta
+                        action="add",
+                        text=f"Decomposition Plan for: {task}\n\n{mindot_res}",
+                        metadata=meta,
                     )
                 except Exception as e:
                     logger.warning(f"WiggumClock failed to persist plan to Glain: {e}")

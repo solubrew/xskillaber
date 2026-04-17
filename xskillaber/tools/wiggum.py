@@ -6,7 +6,7 @@ from typing import Any, Dict, Optional
 from pathlib import Path
 from loguru import logger
 
-from senbot.agent.tools.base import Tool
+from xskillaber.tools.base import Tool
 
 # Limits to prevent 413 Payload Too Large errors
 MAX_MESSAGES = 10  # Maximum conversation messages to include
@@ -21,24 +21,27 @@ def _aggressive_truncate(messages: list, max_chars: int = MAX_PROMPT_CHARS) -> l
     """
     if not messages:
         return messages
-    
+
     # First, limit message count
     limited = messages[-MAX_MESSAGES:] if len(messages) > MAX_MESSAGES else messages
-    
+
     # Calculate current size
     current_size = sum(len(str(m.get("content", ""))) for m in limited)
-    
+
     if current_size <= max_chars:
         return limited
-    
+
     # Need to truncate individual messages
     truncated = []
     for msg in limited:
         content = str(msg.get("content", ""))
         if len(content) > MAX_TOOL_OUTPUT:
-            content = content[:MAX_TOOL_OUTPUT] + f"\n... [truncated {len(content) - MAX_TOOL_OUTPUT} chars]"
+            content = (
+                content[:MAX_TOOL_OUTPUT]
+                + f"\n... [truncated {len(content) - MAX_TOOL_OUTPUT} chars]"
+            )
         truncated.append({**msg, "content": content})
-    
+
     return truncated
 
 
@@ -86,18 +89,28 @@ class WiggumTool(Tool):
         return {
             "type": "object",
             "properties": {
-                "task": {"type": "string", "description": "The coding task or bug fix for Ralph to handle."},
+                "task": {
+                    "type": "string",
+                    "description": "The coding task or bug fix for Ralph to handle.",
+                },
                 "max_iterations": {
                     "type": "integer",
                     "description": "Optional: maximum iterations for the loop (default from config).",
                 },
-                "model": {"type": "string", "description": "Optional: specific model for Ralph to use."},
+                "model": {
+                    "type": "string",
+                    "description": "Optional: specific model for Ralph to use.",
+                },
             },
             "required": ["task"],
         }
 
     async def execute(
-        self, task: str, max_iterations: Optional[int] = None, model: Optional[str] = None, **kwargs: Any
+        self,
+        task: str,
+        max_iterations: Optional[int] = None,
+        model: Optional[str] = None,
+        **kwargs: Any,
     ) -> str:
         """
         Executes the Ralph Wiggum loop in a BACKGROUND SUB-AGENT to avoid blocking main loop.
@@ -105,7 +118,7 @@ class WiggumTool(Tool):
         """
         # Run the actual loop in background to avoid blocking main agent
         asyncio.create_task(self._run_wiggum_background(task, max_iterations, model))
-        
+
         # Return immediately - don't block the main agent loop
         return (
             f"🎯 Ralph Wiggum sub-agent started in background for task: {task[:60]}...\n"
@@ -114,11 +127,14 @@ class WiggumTool(Tool):
         )
 
     async def _run_wiggum_background(
-        self, task: str, max_iterations: Optional[int] = None, model: Optional[str] = None
+        self,
+        task: str,
+        max_iterations: Optional[int] = None,
+        model: Optional[str] = None,
     ) -> None:
         """Background task that runs the actual Wiggum loop."""
         task_id = None
-        
+
         # 1. Create AXN task at start
         if self._axn_tool:
             try:
@@ -140,7 +156,7 @@ class WiggumTool(Tool):
 
             # Truncate task to prevent 413 errors
             truncated_task = task[:500] if len(task) > 500 else task
-            
+
             loop = RalphWiggumLoop(
                 task=truncated_task,
                 workspace=self._workspace,
@@ -161,7 +177,9 @@ class WiggumTool(Tool):
                     "tools_used": list(result.tools_used or []),
                     "fixes": list(result.fixes or []),
                     "risk_assessment": (
-                        getattr(result.risk_assessment, "model_dump", None)()  # pydantic/dataclass friendly
+                        getattr(
+                            result.risk_assessment, "model_dump", None
+                        )()  # pydantic/dataclass friendly
                         if hasattr(result.risk_assessment, "model_dump")
                         else getattr(result.risk_assessment, "__dict__", None)
                     ),
@@ -170,7 +188,12 @@ class WiggumTool(Tool):
             elif isinstance(result, dict):
                 record = result
             else:
-                record = {"status": "unknown", "content": str(result), "iterations_count": 0, "tools_used": []}
+                record = {
+                    "status": "unknown",
+                    "content": str(result),
+                    "iterations_count": 0,
+                    "tools_used": [],
+                }
 
             # 3. Persist to Glain
             if self._glain_tool:
@@ -191,16 +214,24 @@ class WiggumTool(Tool):
                         f"[WIGGUM RL] Task: {task}\n"
                         f"Status: {meta.get('status')} | Iterations: {meta.get('iterations')}\n"
                         f"Summary:\n{record.get('content','')}\n"
-                        + ("\nFixes:\n- " + "\n- ".join(meta.get("fixes", [])) if meta.get("fixes") else "")
+                        + (
+                            "\nFixes:\n- " + "\n- ".join(meta.get("fixes", []))
+                            if meta.get("fixes")
+                            else ""
+                        )
                     )
-                    await self._glain_tool.execute(action="add", text=text, metadata=meta)
+                    await self._glain_tool.execute(
+                        action="add", text=text, metadata=meta
+                    )
                 except Exception as e:
                     logger.warning("Failed to add Wiggum result to Glain: {}", e)
 
             # 4. Update AXN task status
             if self._axn_tool and task_id:
                 try:
-                    status = "completed" if record.get("status") == "success" else "failed"
+                    status = (
+                        "completed" if record.get("status") == "success" else "failed"
+                    )
                     await self._axn_tool.execute(
                         action="update",
                         task_id=task_id,
@@ -227,14 +258,19 @@ class WiggumTool(Tool):
                     logger.warning(f"Failed to send Telegram notification: {e}")
 
             # Log final result
-            logger.info("Wiggum background task completed: {}", record.get('status'))
+            logger.info("Wiggum background task completed: {}", record.get("status"))
 
         except ImportError:
             logger.error("wigumhammer module not found")
             # Update AXN as failed
             if self._axn_tool and task_id:
                 try:
-                    await self._axn_tool.execute(action="update", task_id=task_id, status="failed", result="Module not found")
+                    await self._axn_tool.execute(
+                        action="update",
+                        task_id=task_id,
+                        status="failed",
+                        result="Module not found",
+                    )
                 except OSError:
                     pass
         except Exception as e:
@@ -242,6 +278,11 @@ class WiggumTool(Tool):
             # Update AXN as failed
             if self._axn_tool and task_id:
                 try:
-                    await self._axn_tool.execute(action="update", task_id=task_id, status="failed", result=str(e)[:100])
+                    await self._axn_tool.execute(
+                        action="update",
+                        task_id=task_id,
+                        status="failed",
+                        result=str(e)[:100],
+                    )
                 except OSError:
                     pass

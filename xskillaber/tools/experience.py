@@ -3,8 +3,8 @@
 from typing import Any, Dict, Optional
 from loguru import logger
 
-from senbot.agent.tools.base import Tool
-from senbot.agent.tools.mixins import ToolValidationMixin, ToolSchemaMixin
+from xskillaber.tools.base import Tool
+from xskillaber.tools.mixins import ToolValidationMixin, ToolSchemaMixin
 
 
 class ExperienceTool(Tool, ToolValidationMixin, ToolSchemaMixin):
@@ -43,10 +43,22 @@ class ExperienceTool(Tool, ToolValidationMixin, ToolSchemaMixin):
                     "type": "string",
                     "description": "The search query for 'search' action.",
                 },
-                "task": {"type": "string", "description": "The task description for 'add' action."},
-                "action_taken": {"type": "string", "description": "The action taken for 'add' action."},
-                "observation": {"type": "string", "description": "The observation/outcome for 'add' action."},
-                "reflection": {"type": "string", "description": "The reflection/lesson for 'add' action."},
+                "task": {
+                    "type": "string",
+                    "description": "The task description for 'add' action.",
+                },
+                "action_taken": {
+                    "type": "string",
+                    "description": "The action taken for 'add' action.",
+                },
+                "observation": {
+                    "type": "string",
+                    "description": "The observation/outcome for 'add' action.",
+                },
+                "reflection": {
+                    "type": "string",
+                    "description": "The reflection/lesson for 'add' action.",
+                },
                 "top_k": {
                     "type": "integer",
                     "description": "Number of results to return (default: 3).",

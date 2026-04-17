@@ -12,25 +12,18 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List, Dict, Optional, Generator, Any
 
-# Import from senbot modules
+# Import from xskillaber modules
 import sys
 import logging
-logger = logging.getLogger(__name__)
 
+from xskillaber.skills.ollama import Ollama
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
-
-try:
-    from senbot.skills.ollama import Ollama
-
-    OLLAMA_AVAILABLE = True
-except ImportError:
-    OLLAMA_AVAILABLE = False
+OLLAMA_AVAILABLE = True
 
 
 # Configuration
 DEFAULT_CONFIG = {
-    "glain_db": "/home/solubrew/.senbot/workspace/glain.db",
+    "glain_db": "/home/solubrew/.xskillaber/workspace/glain.db",
     "discovery_interval": 60,
     "date_chunk_days": 7,
     "days_back": 14,
@@ -40,7 +33,7 @@ DEFAULT_CONFIG = {
 }
 
 # Debug log file
-DEBUG_LOG_FILE = "/home/solubrew/.senbot/workspace/memory/chiefwiggum_debug.jsonl"
+DEBUG_LOG_FILE = "/home/solubrew/.xskillaber/workspace/memory/chiefwiggum_debug.jsonl"
 
 
 class ChiefWiggumTool:
@@ -146,7 +139,11 @@ Document content:
                 analysis = self._parse_llm_response(result)
 
                 threshold = self.config.get("confidence_threshold", 0.3)
-                if analysis and analysis.get("is_task") and analysis.get("confidence", 0) > threshold:
+                if (
+                    analysis
+                    and analysis.get("is_task")
+                    and analysis.get("confidence", 0) > threshold
+                ):
                     tasks.append(
                         {
                             "task_id": analysis.get("task_id"),
@@ -159,7 +156,9 @@ Document content:
                         }
                     )
             except Exception as e:
-                logger.warning(f"[ChiefWiggumTool] Ollama error on doc {doc.get('id')}: {e}")
+                logger.warning(
+                    f"[ChiefWiggumTool] Ollama error on doc {doc.get('id')}: {e}"
+                )
 
         return tasks
 
@@ -252,13 +251,18 @@ Return ONLY a JSON array of results."""
 
         return None
 
-    def _log_llm_interaction(self, page_num: int, documents: List[Dict], response: Any, tasks: List[Dict]):
+    def _log_llm_interaction(
+        self, page_num: int, documents: List[Dict], response: Any, tasks: List[Dict]
+    ):
         """Log LLM input/output to file for debugging"""
         log_entry = {
             "timestamp": datetime.now().isoformat(),
             "page": page_num,
             "num_docs": len(documents),
-            "documents_preview": [{"id": d.get("id"), "content": d.get("content", "")[:200]} for d in documents[:3]],
+            "documents_preview": [
+                {"id": d.get("id"), "content": d.get("content", "")[:200]}
+                for d in documents[:3]
+            ],
             "response": response,
             "tasks_found": len(tasks),
             "tasks": tasks,
@@ -341,7 +345,9 @@ Return ONLY a JSON array of results."""
 
     # ==================== GLAIN QUERY ====================
 
-    def query_glain_by_date(self, start_date: datetime, end_date: datetime) -> List[Dict]:
+    def query_glain_by_date(
+        self, start_date: datetime, end_date: datetime
+    ) -> List[Dict]:
         """Query Glain SQLite database for documents in date range"""
         results = []
 
@@ -368,7 +374,9 @@ Return ONLY a JSON array of results."""
                     {
                         "id": row["id"],
                         "content": row["content"],
-                        "metadata": json.loads(row["metadata"]) if row["metadata"] else {},
+                        "metadata": (
+                            json.loads(row["metadata"]) if row["metadata"] else {}
+                        ),
                         "created_at": row["created_at"],
                         "updated_at": row["updated_at"],
                     }
@@ -430,23 +438,31 @@ Return ONLY a JSON array of results."""
 
         # Step 1: Collect ALL documents from ALL date chunks
         for chunk_num, (start_date, end_date) in enumerate(self.get_date_chunks()):
-            logger.warning(f"[ChiefWiggumTool] Chunk {chunk_num + 1}: {start_date.date()} -> {end_date.date()}")
+            logger.warning(
+                f"[ChiefWiggumTool] Chunk {chunk_num + 1}: {start_date.date()} -> {end_date.date()}"
+            )
 
             # Query Glain
             documents = self.query_glain_by_date(start_date, end_date)
-            logger.warning(f"[ChiefWiggumTool] Found {len(documents)} documents in chunk")
+            logger.warning(
+                f"[ChiefWiggumTool] Found {len(documents)} documents in chunk"
+            )
 
             all_documents.extend(documents)
             await asyncio.sleep(0.5)
 
-        logger.warning(f"[ChiefWiggumTool] Total documents to process: {len(all_documents)}")
+        logger.warning(
+            f"[ChiefWiggumTool] Total documents to process: {len(all_documents)}"
+        )
 
         # Step 2: Page through ALL documents in chunks of 5
         all_tasks = []
         page_size = self.config.get("llm_batch_size", 5)
         total_pages = (len(all_documents) + page_size - 1) // page_size
 
-        logger.warning(f"[ChiefWiggumTool] Processing {total_pages} pages (5 docs each)...")
+        logger.warning(
+            f"[ChiefWiggumTool] Processing {total_pages} pages (5 docs each)..."
+        )
 
         for page_num in range(total_pages):
             start_idx = page_num * page_size
@@ -455,7 +471,9 @@ Return ONLY a JSON array of results."""
 
             # Log progress every 50 pages
             if page_num % 50 == 0:
-                logger.warning(f"[ChiefWiggumTool] Processing page {page_num + 1}/{total_pages}")
+                logger.warning(
+                    f"[ChiefWiggumTool] Processing page {page_num + 1}/{total_pages}"
+                )
 
             # Analyze this page with LLM
             tasks = await self.analyze_with_llm(page_docs)
@@ -475,7 +493,9 @@ Return ONLY a JSON array of results."""
         for task in all_tasks:
             tid = task.get("task_id")
             if tid:
-                if tid not in unique_tasks or task.get("confidence", 0) > unique_tasks[tid].get("confidence", 0):
+                if tid not in unique_tasks or task.get("confidence", 0) > unique_tasks[
+                    tid
+                ].get("confidence", 0):
                     unique_tasks[tid] = task
 
         self.tasks_found = list(unique_tasks.values())
@@ -497,7 +517,9 @@ Return ONLY a JSON array of results."""
         for task in self.tasks_found:
             task_id = task.get("task_id")
             if task_id:
-                logger.warning(f"[ChiefWiggumTool] - {task_id}: {task.get('title', 'No title')}")
+                logger.warning(
+                    f"[ChiefWiggumTool] - {task_id}: {task.get('title', 'No title')}"
+                )
 
     # ==================== MAIN LOOP ====================
 
@@ -556,7 +578,9 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="ChiefWiggumTool Task Discovery")
     parser.add_argument("--config", type=str, help="Config file path")
-    parser.add_argument("--interval", type=int, default=60, help="Discovery interval seconds")
+    parser.add_argument(
+        "--interval", type=int, default=60, help="Discovery interval seconds"
+    )
     parser.add_argument("--days", type=int, default=14, help="Days to look back")
     parser.add_argument("--chunk", type=int, default=7, help="Date chunk size in days")
     args = parser.parse_args()

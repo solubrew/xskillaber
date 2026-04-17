@@ -18,34 +18,23 @@ MAX_DEPTH_DEFAULT = 32
 CLI_TIMEOUT_SECONDS = 30
 WIGUMCLOCK_TIMEOUT_SECONDS = 60
 
-# Default paths
-DEFAULT_WIGUMCLOCK_PATH = os.path.expanduser(
-    "~/.senbot/workspace/skills/wigumclock/scripts/wigumclock.py"
+
+from axn.manager import TaskManager
+from axn.process import Processor
+from axn.action import ActionStatus
+from axn.estimation import (
+    TaskEstimator,
+    MAX_TIME_MINUTES,
+    MAX_TOOLS,
+    MAX_SUBTASKS,
+    MAX_DEPTH,
 )
 
-try:
-    from axn.manager import TaskManager
-    from axn.process import Processor
-    from axn.action import ActionStatus
-    from axn.estimation import (
-        TaskEstimator,
-        MAX_TIME_MINUTES,
-        MAX_TOOLS,
-        MAX_SUBTASKS,
-        MAX_DEPTH,
-    )
+AXN_AVAILABLE = True
 
-    AXN_AVAILABLE = True
-except ImportError:
-    AXN_AVAILABLE = False
-    TaskEstimator = None
-    MAX_TIME_MINUTES = MAX_TIME_MINUTES_DEFAULT
-    MAX_TOOLS = MAX_TOOLS_DEFAULT
-    MAX_SUBTASKS = MAX_SUBTASK_DEFAULT
-    MAX_DEPTH = MAX_DEPTH_DEFAULT
 
-from senbot.agent.tools.base import Tool
-from senbot.agent.tools.mixins import ToolValidationMixin, ToolSchemaMixin
+from xskillaber.tools.base import Tool
+from xskillaber.tools.mixins import ToolValidationMixin, ToolSchemaMixin
 from xskillaber.utilities import sanitize_command
 
 _ACTIONS = """

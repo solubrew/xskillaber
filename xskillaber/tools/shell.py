@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from senbot.agent.tools.base import Tool
+from xskillaber.tools.base import Tool
 from xskillaber.utilities import sanitize_command
 
 

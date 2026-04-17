@@ -4,11 +4,13 @@ import difflib
 from pathlib import Path
 from typing import Any
 
-from senbot.agent.tools.base import Tool
-from senbot.agent.tools.mixins import ToolValidationMixin, ToolSchemaMixin
+from xskillaber.tools.base import Tool
+from xskillaber.tools.mixins import ToolValidationMixin, ToolSchemaMixin
 
 
-def _resolve_path(path: str, workspace: Path | None = None, allowed_dir: Path | None = None) -> Path:
+def _resolve_path(
+    path: str, workspace: Path | None = None, allowed_dir: Path | None = None
+) -> Path:
     """Resolve path against workspace (if relative) and enforce directory restriction."""
     p = Path(path).expanduser()
     if not p.is_absolute() and workspace:
@@ -29,7 +31,9 @@ def _resolve_path(path: str, workspace: Path | None = None, allowed_dir: Path | 
             try:
                 resolved.parent.resolve().relative_to(allowed_resolved)
             except (ValueError, FileNotFoundError):
-                raise PermissionError(f"Path {path} is outside allowed directory {allowed_dir}")
+                raise PermissionError(
+                    f"Path {path} is outside allowed directory {allowed_dir}"
+                )
     return resolved
 
 
@@ -52,7 +56,9 @@ class ReadFileTool(Tool, ToolValidationMixin, ToolSchemaMixin):
     def parameters(self) -> dict[str, Any]:
         return {
             "type": "object",
-            "properties": {"path": {"type": "string", "description": "The file path to read"}},
+            "properties": {
+                "path": {"type": "string", "description": "The file path to read"}
+            },
             "required": ["path"],
         }
 
@@ -68,7 +74,10 @@ class ReadFileTool(Tool, ToolValidationMixin, ToolSchemaMixin):
             # Truncate very large files to avoid blowing up context
             max_chars = 100000
             if len(content) > max_chars:
-                return content[:max_chars] + f"\n... (truncated, total {len(content)} chars)"
+                return (
+                    content[:max_chars]
+                    + f"\n... (truncated, total {len(content)} chars)"
+                )
             return content
         except PermissionError as e:
             return f"Error: {e}"
@@ -135,13 +144,21 @@ class EditFileTool(Tool, ToolValidationMixin, ToolSchemaMixin):
             "type": "object",
             "properties": {
                 "path": {"type": "string", "description": "The file path to edit"},
-                "old_text": {"type": "string", "description": "The exact text to find and replace"},
-                "new_text": {"type": "string", "description": "The text to replace with"},
+                "old_text": {
+                    "type": "string",
+                    "description": "The exact text to find and replace",
+                },
+                "new_text": {
+                    "type": "string",
+                    "description": "The text to replace with",
+                },
             },
             "required": ["path", "old_text", "new_text"],
         }
 
-    async def execute(self, path: str, old_text: str, new_text: str, **kwargs: Any) -> str:
+    async def execute(
+        self, path: str, old_text: str, new_text: str, **kwargs: Any
+    ) -> str:
         try:
             file_path = _resolve_path(path, self._workspace, self._allowed_dir)
             if not file_path.exists():
@@ -175,7 +192,9 @@ class EditFileTool(Tool, ToolValidationMixin, ToolSchemaMixin):
 
         best_ratio, best_start = 0.0, 0
         for i in range(max(1, len(lines) - window + 1)):
-            ratio = difflib.SequenceMatcher(None, old_lines, lines[i : i + window]).ratio()
+            ratio = difflib.SequenceMatcher(
+                None, old_lines, lines[i : i + window]
+            ).ratio()
             if ratio > best_ratio:
                 best_ratio, best_start = ratio, i
 
@@ -212,7 +231,9 @@ class ListDirTool(Tool, ToolValidationMixin, ToolSchemaMixin):
     def parameters(self) -> dict[str, Any]:
         return {
             "type": "object",
-            "properties": {"path": {"type": "string", "description": "The directory path to list"}},
+            "properties": {
+                "path": {"type": "string", "description": "The directory path to list"}
+            },
             "required": ["path"],
         }
 

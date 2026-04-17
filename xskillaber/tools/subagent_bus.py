@@ -3,31 +3,31 @@
 from typing import Any, TYPE_CHECKING
 from loguru import logger
 
-from senbot.agent.tools.base import Tool
+from xskillaber.tools.base import Tool
 
 if TYPE_CHECKING:
-    from senbot.agent.zmq_integration import ZMQManager
+    from xskillaber.zmq_integration import ZMQManager
 
 
 class SubagentStatusTool(Tool):
     """
     Tool to get SubagentBus status and health information.
-    
+
     Returns:
         Dict with running status, socket health, subagent counts, and task counts
     """
-    
+
     def __init__(self, zmq_manager: "ZMQManager | None" = None):
         self._zmq_manager = zmq_manager
-    
+
     def set_zmq_manager(self, zmq_manager: "ZMQManager") -> None:
         """Set the ZMQ manager (for lazy initialization)."""
         self._zmq_manager = zmq_manager
-    
+
     @property
     def name(self) -> str:
         return "subagent_status"
-    
+
     @property
     def description(self) -> str:
         return (
@@ -35,7 +35,7 @@ class SubagentStatusTool(Tool):
             "Returns information about running status, socket health, "
             "active subagents, pending/completed tasks, and port bindings."
         )
-    
+
     @property
     def parameters(self) -> dict[str, Any]:
         return {
@@ -43,7 +43,7 @@ class SubagentStatusTool(Tool):
             "properties": {},
             "required": [],
         }
-    
+
     async def execute(self, **kwargs: Any) -> str:
         """Get SubagentBus status."""
         if not self._zmq_manager or not self._zmq_manager.enabled:
@@ -54,7 +54,7 @@ class SubagentStatusTool(Tool):
             return "SubagentBus is not available."
 
         # Check if there's an error
-        if 'error' in status:
+        if "error" in status:
             output = [
                 "## SubagentBus Status - ❌ ERROR",
                 "",
@@ -67,9 +67,9 @@ class SubagentStatusTool(Tool):
             ]
 
             # Show expected ports even if SubagentBus failed to start
-            if 'sockets' in status:
-                for name, info in status['sockets'].items():
-                    bound = "✅ Bound" if info['bound'] else "❌ Not bound"
+            if "sockets" in status:
+                for name, info in status["sockets"].items():
+                    bound = "✅ Bound" if info["bound"] else "❌ Not bound"
                     output.append(f"- {name}: Port {info['port']} ({bound})")
 
             output.append("")
@@ -88,8 +88,8 @@ class SubagentStatusTool(Tool):
             "### Socket Status",
         ]
 
-        for name, info in status['sockets'].items():
-            bound = "✅ Bound" if info['bound'] else "❌ Not bound"
+        for name, info in status["sockets"].items():
+            bound = "✅ Bound" if info["bound"] else "❌ Not bound"
             output.append(f"- {name}: Port {info['port']} ({bound})")
 
         output.append("")
@@ -114,29 +114,29 @@ class SubagentStatusTool(Tool):
 class ListSubagentsTool(Tool):
     """
     Tool to list all subagents and their status.
-    
+
     Returns:
         List of subagents with ID, name, capabilities, and status
     """
-    
+
     def __init__(self, zmq_manager: "ZMQManager | None" = None):
         self._zmq_manager = zmq_manager
-    
+
     def set_zmq_manager(self, zmq_manager: "ZMQManager") -> None:
         """Set the ZMQ manager (for lazy initialization)."""
         self._zmq_manager = zmq_manager
-    
+
     @property
     def name(self) -> str:
         return "list_subagents"
-    
+
     @property
     def description(self) -> str:
         return (
             "List all registered subagents and their status. "
             "Returns subagent IDs, names, capabilities, and current status."
         )
-    
+
     @property
     def parameters(self) -> dict[str, Any]:
         return {
@@ -150,16 +150,16 @@ class ListSubagentsTool(Tool):
             },
             "required": [],
         }
-    
+
     async def execute(self, filter_status: str | None = None, **kwargs: Any) -> str:
         """List subagents with optional status filter."""
         if not self._zmq_manager or not self._zmq_manager.enabled:
             return "SubagentBus is not enabled or not available."
-        
+
         from ogma.protocols.subagent_bus import SubagentStatus
-        
+
         subagents = self._zmq_manager.list_subagents()
-        
+
         # Filter by status if requested
         if filter_status:
             try:
@@ -167,15 +167,15 @@ class ListSubagentsTool(Tool):
                 subagents = [s for s in subagents if s.status == status_enum]
             except ValueError:
                 return f"Invalid status filter: {filter_status}. Valid values: pending, running, completed, failed, stopped"
-        
+
         if not subagents:
             if filter_status:
                 return f"No subagents found with status '{filter_status}'."
             return "No subagents registered."
-        
+
         # Format output
         output = [f"## Subagents ({len(subagents)} total)", ""]
-        
+
         for subagent in subagents:
             output.append(f"### {subagent.name}")
             output.append(f"- **ID**: {subagent.id}")
@@ -187,7 +187,7 @@ class ListSubagentsTool(Tool):
             if subagent.stopped_at:
                 output.append(f"- **Stopped**: {subagent.stopped_at}")
             output.append("")
-        
+
         return "\n".join(output)
 
 

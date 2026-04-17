@@ -1,22 +1,15 @@
 """MCP server connection management."""
 
-
 from contextlib import AsyncExitStack
 from typing import TYPE_CHECKING, Any
 
-from loguru import logger
-
-# Import ToolRegistry at runtime for runtime type checking
-try:
-    from senbot.agent.tools.registry import ToolRegistry
-except ImportError:
-    ToolRegistry = Any
+from xskillaber.tools.registry import ToolRegistry
 
 
 class MCPConnectionManager:
     """
     Manages MCP server connections.
-    
+
     Handles:
     - Lazy connection establishment
     - Connection lifecycle
@@ -42,14 +35,14 @@ class MCPConnectionManager:
     async def connect(self, tools: ToolRegistry) -> bool:
         """
         Connect to configured MCP servers (one-time, lazy).
-        
+
         Returns True if connected successfully or already connected.
         """
         if self._mcp_connected or self._mcp_connecting or not self._mcp_servers:
             return self._mcp_connected
-            
+
         self._mcp_connecting = True
-        from senbot.agent.tools.mcp import connect_mcp_servers
+        from xskillaber.tools.mcp import connect_mcp_servers
 
         try:
             self._mcp_stack = AsyncExitStack()
@@ -59,7 +52,9 @@ class MCPConnectionManager:
             logger.info("MCP servers connected: {}", list(self._mcp_servers.keys()))
             return True
         except Exception as e:
-            logger.error("Failed to connect MCP servers (will retry next message): {}", e)
+            logger.error(
+                "Failed to connect MCP servers (will retry next message): {}", e
+            )
             if self._mcp_stack:
                 try:
                     await self._mcp_stack.aclose()

@@ -5,12 +5,10 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional
 
-from loguru import logger
-
-from senbot.agent.error_handler import ErrorHandler
+from xskillaber.error_handler import ErrorHandler
 
 from skillator.tool_manager import ToolManager
-from senbot.providers.base import ToolCallRequest
+from xskillaber.providers.base import ToolCallRequest
 
 
 @dataclass
@@ -98,7 +96,9 @@ class ToolExecutor:
 
         # Execute parallel tools first
         if parallel_calls:
-            parallel_results = await self._execute_parallel(parallel_calls, context=context)
+            parallel_results = await self._execute_parallel(
+                parallel_calls, context=context
+            )
             results.extend(parallel_results)
 
         # Execute serial tools sequentially
@@ -152,7 +152,9 @@ class ToolExecutor:
             if tool_call.name == "wiggum" and self.wiggum_manager:
                 task_args = tool_call.arguments
                 task_description = task_args.get("task", "Wiggum task")
-                task_id = f"wiggum_{tool_call.id}_{int(asyncio.get_event_loop().time())}"
+                task_id = (
+                    f"wiggum_{tool_call.id}_{int(asyncio.get_event_loop().time())}"
+                )
 
                 # Extract context if available
                 channel = (context or {}).get("channel", "cli")
@@ -190,7 +192,9 @@ class ToolExecutor:
             )
 
         except asyncio.TimeoutError as e:
-            logger.warning("Tool {} timed out after {}s", tool_call.name, self.default_timeout)
+            logger.warning(
+                "Tool {} timed out after {}s", tool_call.name, self.default_timeout
+            )
             info = self.error_handler.classify(e)
             return ToolResult(
                 tool_call_id=tool_call.id,
