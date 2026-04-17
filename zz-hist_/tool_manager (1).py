@@ -7,29 +7,29 @@ from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
-from senbot.agent.tools.axn import AxnTool
-from senbot.agent.tools.dalphin import DalphinTool
-from senbot.agent.tools.pycurity import PycurityTool
-from senbot.agent.tools.cron import CronTool
-from senbot.agent.tools.experience import ExperienceTool
-from senbot.agent.tools.filesystem import EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
-from senbot.agent.tools.glain import GlainTool
-from senbot.agent.tools.message import MessageTool
-from senbot.agent.tools.registry import ToolRegistry
-from senbot.agent.tools.sandstone_health import SandstoneHealthTool
-from senbot.agent.tools.shell import ExecTool
-from senbot.agent.tools.spawn import SpawnTool
-from senbot.agent.tools.spawn_zmq import SpawnSubagentTool
-from senbot.agent.tools.web import WebFetchTool, WebSearchTool
-from senbot.agent.tools.wiggum import WiggumTool
-from senbot.agent.tools.wiggum_clock import WiggumClockTool
-from senbot.agent.tools.titan import TitanTool
-from senbot.agent.tools.sasquatch import SasquatchTool
-from senbot.config.schema import AxnConfig, GlainConfig, MindotConfig, Neo4jConfig, WiggumConfig
-from senbot.cron.service import CronService
-from senbot.providers.base import LLMProvider
+from xskillaber.tools.axn import AxnTool
+from xskillaber.tools.dalphin import DalphinTool
+from xskillaber.tools.pycurity import PycurityTool
+from xskillaber.tools.cron import CronTool
+from xskillaber.tools.experience import ExperienceTool
+from xskillaber.tools.filesystem import EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
+from xskillaber.tools.glain import GlainTool
+from xskillaber.tools.message import MessageTool
+from xskillaber.tools.registry import ToolRegistry
+from xskillaber.tools.sandstone_health import SandstoneHealthTool
+from xskillaber.tools.shell import ExecTool
+from xskillaber.tools.spawn import SpawnTool
+from xskillaber.tools.spawn_zmq import SpawnSubagentTool
+from xskillaber.tools.web import WebFetchTool, WebSearchTool
+from xskillaber.tools.wiggum import WiggumTool
+from xskillaber.tools.wiggum_clock import WiggumClockTool
+from xskillaber.tools.titan import TitanTool
+from xskillaber.tools.sasquatch import SasquatchTool
+from xskillaber.config.schema import AxnConfig, GlainConfig, MindotConfig, Neo4jConfig, WiggumConfig
+from xskillaber.cron.service import CronService
+from xskillaber.providers.base import LLMProvider
 
-from senbot.config.schema import ExecToolConfig
+from xskillaber.config.schema import ExecToolConfig
 
 
 class ToolManager:
@@ -120,7 +120,7 @@ class ToolManager:
 
     def _register_glain_tool(self) -> None:
         """Register Glain knowledge base tool."""
-        from senbot.config.schema import GlainConfig
+        from xskillaber.config.schema import GlainConfig
 
         glain_config = self.glain_config or GlainConfig()
         if not glain_config.enabled:
@@ -187,7 +187,7 @@ class ToolManager:
 
     def _register_mindot_tool(self, mindot_config: "MindotConfig | None") -> None:
         """Register MindOT decision engine tool if configured."""
-        from mindot import senbot as mindot
+        from mindot import xskillaber as mindot
 
         if hasattr(mindot, "MindOTTool"):
             self.registry.register(mindot.MindOTTool())
@@ -231,13 +231,13 @@ class ToolManager:
         if not zmq_manager:
             return
 
-        from senbot.agent.tools.subagent_bus import (
+        from xskillaber.tools.subagent_bus import (
             SubagentStatusTool,
             ListSubagentsTool,
             KillSubagentTool,
             SubagentCompletionTool,
         )
-        from senbot.agent.tools.subagent_bus_extended import SubagentBusStatusReportTool
+        from xskillaber.tools.subagent_bus_extended import SubagentBusStatusReportTool
 
         self.registry.register(SubagentStatusTool(zmq_manager=zmq_manager))
         self.registry.register(ListSubagentsTool(zmq_manager=zmq_manager))
@@ -276,7 +276,7 @@ class ToolManager:
         if not process_manager:
             return
 
-        from senbot.agent.tools.process_status import ProcessStatusTool
+        from xskillaber.tools.process_status import ProcessStatusTool
 
         self.registry.register(ProcessStatusTool(process_manager=process_manager))
         logger.info("ProcessStatusTool registered")
@@ -314,7 +314,7 @@ class ToolManager:
             if isinstance(spawn_tool, SpawnTool):
                 spawn_tool.set_context(channel, chat_id)
             # Import ZMQ spawn tool type check
-            from senbot.agent.tools.spawn_zmq import SpawnSubagentTool
+            from xskillaber.tools.spawn_zmq import SpawnSubagentTool
 
             if isinstance(spawn_tool, SpawnSubagentTool):
                 spawn_tool.set_context(channel, chat_id)
@@ -325,7 +325,7 @@ class ToolManager:
 
         # Update SubagentBusStatusReportTool with agent loop reference
         if status_report_tool := self.registry.get("subagent_bus_status_report"):
-            from senbot.agent.tools.subagent_bus_extended import SubagentBusStatusReportTool
+            from xskillaber.tools.subagent_bus_extended import SubagentBusStatusReportTool
 
             if isinstance(status_report_tool, SubagentBusStatusReportTool):
                 # Try to find agent loop in parent caller or rely on lazy set if available

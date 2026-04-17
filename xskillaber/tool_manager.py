@@ -2,18 +2,20 @@
 """
 ---
 <(META)>:
-	docid:
-	name:
-	description: >
-	version: 0.0.0.0.0.0
-	authority: filesystem
-	security: seclvl2
-	<(WT)>: -32
+        docid:
+        name:
+        description: >
+        version: 0.0.0.0.0.0
+        authority: filesystem
+        security: seclvl2
+        <(WT)>: -32
 """
+
 # -*- coding: utf-8 -*
 # ======================================Standard Library Modules======================================================||
 from os.path import abspath, dirname, join
 import datetime as dt
+
 # ======================================3rd Party Library Modules=====================================================||
 
 # ======================================Solutions Brewer Library Modules==============================================||
@@ -21,12 +23,12 @@ from condor import condor
 from ogma.logma import Logma
 
 # ====================================================================================================================||
-here = join(dirname(__file__), '')  # ||
+here = join(dirname(__file__), "")  # ||
 log = True
 logma = Logma(__name__)
 
 # ====================================================================================================================||
-pxcfg = join(here, '_data_', '.yaml')
+pxcfg = join(here, "_data_", ".yaml")
 
 """Tool registration and management."""
 
@@ -35,31 +37,40 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from loguru import logger
+from xskillaber.tools.axn import AxnTool
+from xskillaber.tools.dalphin import DalphinTool
+from xskillaber.tools.pycurity import PycurityTool
+from xskillaber.tools.cron import CronTool
+from xskillaber.tools.experience import ExperienceTool
+from xskillaber.tools.filesystem import (
+    EditFileTool,
+    ListDirTool,
+    ReadFileTool,
+    WriteFileTool,
+)
+from xskillaber.tools.glain import GlainTool
+from xskillaber.tools.message import MessageTool
+from xskillaber.tools.registry import ToolRegistry
+from xskillaber.tools.sandstone_health import SandstoneHealthTool
+from xskillaber.tools.shell import ExecTool
+from xskillaber.tools.spawn import SpawnTool
+from xskillaber.tools.spawn_zmq import SpawnSubagentTool
+from xskillaber.tools.web import WebFetchTool, WebSearchTool
+from xskillaber.tools.wiggum import WiggumTool
+from xskillaber.tools.wiggum_clock import WiggumClockTool
+from xskillaber.tools.titan import TitanTool
+from xskillaber.tools.sasquatch import SasquatchTool
+from xskillaber.config.schema import (
+    AxnConfig,
+    GlainConfig,
+    MindotConfig,
+    Neo4jConfig,
+    WiggumConfig,
+)
+from xskillaber.cron.service import CronService
+from xskillaber.providers.base import LLMProvider
 
-from senbot.agent.tools.axn import AxnTool
-from senbot.agent.tools.dalphin import DalphinTool
-from senbot.agent.tools.pycurity import PycurityTool
-from senbot.agent.tools.cron import CronTool
-from senbot.agent.tools.experience import ExperienceTool
-from senbot.agent.tools.filesystem import EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
-from senbot.agent.tools.glain import GlainTool
-from senbot.agent.tools.message import MessageTool
-from senbot.agent.tools.registry import ToolRegistry
-from senbot.agent.tools.sandstone_health import SandstoneHealthTool
-from senbot.agent.tools.shell import ExecTool
-from senbot.agent.tools.spawn import SpawnTool
-from senbot.agent.tools.spawn_zmq import SpawnSubagentTool
-from senbot.agent.tools.web import WebFetchTool, WebSearchTool
-from senbot.agent.tools.wiggum import WiggumTool
-from senbot.agent.tools.wiggum_clock import WiggumClockTool
-from senbot.agent.tools.titan import TitanTool
-from senbot.agent.tools.sasquatch import SasquatchTool
-from senbot.config.schema import AxnConfig, GlainConfig, MindotConfig, Neo4jConfig, WiggumConfig
-from senbot.cron.service import CronService
-from senbot.providers.base import LLMProvider
-
-from senbot.config.schema import ExecToolConfig
+from xskillaber.config.schema import ExecToolConfig
 
 
 class ToolManager:
@@ -95,7 +106,9 @@ class ToolManager:
         if registry:
             self.registry = registry
         else:
-            self.registry = ToolRegistry(shadow_config=shadow_config, agent_name=agent_name)
+            self.registry = ToolRegistry(
+                shadow_config=shadow_config, agent_name=agent_name
+            )
 
     def register_default_tools(
         self,
@@ -120,7 +133,9 @@ class ToolManager:
         self._register_mindot_tool(mindot_config)
         self._register_web_tools()
         self._register_message_tool(send_callback)
-        self._register_spawn_tool(subagent_manager, zmq_manager)  # Pass zmq_manager for ZMQ-based spawn
+        self._register_spawn_tool(
+            subagent_manager, zmq_manager
+        )  # Pass zmq_manager for ZMQ-based spawn
         self._register_subagent_bus_tools(zmq_manager)
         self._register_experience_tool(experiences_store)
         self._register_cron_tool(cron_service)
@@ -135,7 +150,9 @@ class ToolManager:
         """Register filesystem tools (read, write, edit, list)."""
         allowed_dir = self.workspace if self.restrict_to_workspace else None
         for cls in (ReadFileTool, WriteFileTool, EditFileTool, ListDirTool):
-            self.registry.register(cls(workspace=self.workspace, allowed_dir=allowed_dir))
+            self.registry.register(
+                cls(workspace=self.workspace, allowed_dir=allowed_dir)
+            )
 
     def _register_exec_tool(self) -> None:
         """Register shell execution tool."""
@@ -150,7 +167,7 @@ class ToolManager:
 
     def _register_glain_tool(self) -> None:
         """Register Glain knowledge base tool."""
-        from senbot.config.schema import GlainConfig
+        from xskillaber.config.schema import GlainConfig
 
         glain_config = self.glain_config or GlainConfig()
         if not glain_config.enabled:
@@ -181,7 +198,12 @@ class ToolManager:
         glain_tool = self.registry.get("glain")
         mindot_tool = self.registry.get("mindot")
         self.registry.register(
-            AxnTool(task_dirs=task_dirs, glain_tool=glain_tool, mindot_tool=mindot_tool, workspace=self.workspace)
+            AxnTool(
+                task_dirs=task_dirs,
+                glain_tool=glain_tool,
+                mindot_tool=mindot_tool,
+                workspace=self.workspace,
+            )
         )
         logger.info("Axn task management integrated")
 
@@ -208,16 +230,20 @@ class ToolManager:
             telegram_tool=telegram_tool,
         )
         self.registry.register(wiggum_tool)
-        logger.info("Wiggum code development loop integrated with provider, Glain, AXN, and Telegram")
+        logger.info(
+            "Wiggum code development loop integrated with provider, Glain, AXN, and Telegram"
+        )
 
         # Integrate WiggumClock (Task Decomposition)
         mindot_tool = self.registry.get("mindot")
-        self.registry.register(WiggumClockTool(mindot_tool=mindot_tool, glain_tool=glain_tool))
+        self.registry.register(
+            WiggumClockTool(mindot_tool=mindot_tool, glain_tool=glain_tool)
+        )
         logger.info("WiggumClock (wigumclock) task decomposition integrated")
 
     def _register_mindot_tool(self, mindot_config: "MindotConfig | None") -> None:
         """Register MindOT decision engine tool if configured."""
-        from mindot import senbot as mindot
+        from mindot import xskillaber as mindot
 
         if hasattr(mindot, "MindOTTool"):
             self.registry.register(mindot.MindOTTool())
@@ -234,7 +260,9 @@ class ToolManager:
         """Register message sending tool."""
         self.registry.register(MessageTool(send_callback=send_callback))
 
-    def _register_spawn_tool(self, subagent_manager: Any, zmq_manager: Any = None) -> None:
+    def _register_spawn_tool(
+        self, subagent_manager: Any, zmq_manager: Any = None
+    ) -> None:
         """
         Register subagent spawning tool.
 
@@ -261,13 +289,13 @@ class ToolManager:
         if not zmq_manager:
             return
 
-        from senbot.agent.tools.subagent_bus import (
+        from xskillaber.tools.subagent_bus import (
             SubagentStatusTool,
             ListSubagentsTool,
             KillSubagentTool,
             SubagentCompletionTool,
         )
-        from senbot.agent.tools.subagent_bus_extended import SubagentBusStatusReportTool
+        from xskillaber.tools.subagent_bus_extended import SubagentBusStatusReportTool
 
         self.registry.register(SubagentStatusTool(zmq_manager=zmq_manager))
         self.registry.register(ListSubagentsTool(zmq_manager=zmq_manager))
@@ -280,7 +308,9 @@ class ToolManager:
         status_report_tool = SubagentBusStatusReportTool()
         self.registry.register(status_report_tool)
 
-        logger.info("SubagentBus management tools registered including ogma protocols status reporting")
+        logger.info(
+            "SubagentBus management tools registered including ogma protocols status reporting"
+        )
 
     def _register_experience_tool(self, experiences_store: Any) -> None:
         """Register experience/learning tool."""
@@ -306,7 +336,7 @@ class ToolManager:
         if not process_manager:
             return
 
-        from senbot.agent.tools.process_status import ProcessStatusTool
+        from xskillaber.tools.process_status import ProcessStatusTool
 
         self.registry.register(ProcessStatusTool(process_manager=process_manager))
         logger.info("ProcessStatusTool registered")
@@ -333,7 +363,9 @@ class ToolManager:
         """Delegate tool execution to the registry."""
         return await self.registry.execute(name, params)
 
-    def set_tool_context(self, channel: str, chat_id: str, message_id: str | None = None) -> None:
+    def set_tool_context(
+        self, channel: str, chat_id: str, message_id: str | None = None
+    ) -> None:
         """Update context for all tools that need routing info."""
         if message_tool := self.registry.get("message"):
             if isinstance(message_tool, MessageTool):
@@ -344,7 +376,7 @@ class ToolManager:
             if isinstance(spawn_tool, SpawnTool):
                 spawn_tool.set_context(channel, chat_id)
             # Import ZMQ spawn tool type check
-            from senbot.agent.tools.spawn_zmq import SpawnSubagentTool
+            from xskillaber.tools.spawn_zmq import SpawnSubagentTool
 
             if isinstance(spawn_tool, SpawnSubagentTool):
                 spawn_tool.set_context(channel, chat_id)
@@ -355,7 +387,9 @@ class ToolManager:
 
         # Update SubagentBusStatusReportTool with agent loop reference
         if status_report_tool := self.registry.get("subagent_bus_status_report"):
-            from senbot.agent.tools.subagent_bus_extended import SubagentBusStatusReportTool
+            from xskillaber.tools.subagent_bus_extended import (
+                SubagentBusStatusReportTool,
+            )
 
             if isinstance(status_report_tool, SubagentBusStatusReportTool):
                 # Try to find agent loop in parent caller or rely on lazy set if available

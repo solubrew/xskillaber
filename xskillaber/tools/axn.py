@@ -19,13 +19,21 @@ CLI_TIMEOUT_SECONDS = 30
 WIGUMCLOCK_TIMEOUT_SECONDS = 60
 
 # Default paths
-DEFAULT_WIGUMCLOCK_PATH = os.path.expanduser("~/.senbot/workspace/skills/wigumclock/scripts/wigumclock.py")
+DEFAULT_WIGUMCLOCK_PATH = os.path.expanduser(
+    "~/.senbot/workspace/skills/wigumclock/scripts/wigumclock.py"
+)
 
 try:
     from axn.manager import TaskManager
     from axn.process import Processor
     from axn.action import ActionStatus
-    from axn.estimation import TaskEstimator, MAX_TIME_MINUTES, MAX_TOOLS, MAX_SUBTASKS, MAX_DEPTH
+    from axn.estimation import (
+        TaskEstimator,
+        MAX_TIME_MINUTES,
+        MAX_TOOLS,
+        MAX_SUBTASKS,
+        MAX_DEPTH,
+    )
 
     AXN_AVAILABLE = True
 except ImportError:
@@ -38,7 +46,7 @@ except ImportError:
 
 from senbot.agent.tools.base import Tool
 from senbot.agent.tools.mixins import ToolValidationMixin, ToolSchemaMixin
-
+from xskillaber.utilities import sanitize_command
 
 _ACTIONS = """
 Actions
@@ -128,7 +136,9 @@ class AxnTool(Tool, ToolValidationMixin, ToolSchemaMixin):
         self._mindot = mindot_tool
         # Derive WigumClock script path from workspace so it follows --name
         if workspace is not None:
-            self._wigumclock_script = str(workspace / "skills" / "wigumclock" / "scripts" / "wigumclock.py")
+            self._wigumclock_script = str(
+                workspace / "skills" / "wigumclock" / "scripts" / "wigumclock.py"
+            )
         else:
             self._wigumclock_script = DEFAULT_WIGUMCLOCK_PATH
         self._processor = None
@@ -176,7 +186,7 @@ class AxnTool(Tool, ToolValidationMixin, ToolSchemaMixin):
         """Run AXN CLI command and return output."""
         try:
             result = subprocess.run(
-                ["python3", "-m", "axn.cli"] + command,
+                ["python3", "-m", "axn.cli"] + sanitize_command(command),
                 cwd=AXN_CLI_PATH,
                 capture_output=True,
                 text=True,
@@ -197,7 +207,13 @@ class AxnTool(Tool, ToolValidationMixin, ToolSchemaMixin):
         try:
             # Call WigumClock with task description
             result = subprocess.run(
-                ["python3", self._wigumclock_script, task_description, "--output", "markdown"],
+                [
+                    "python3",
+                    self._wigumclock_script,
+                    task_description,
+                    "--output",
+                    "markdown",
+                ],
                 capture_output=True,
                 text=True,
                 timeout=WIGUMCLOCK_TIMEOUT_SECONDS,
@@ -232,7 +248,9 @@ Run: axn action="review" task_id="{task_id}" actual_time=X tools='["tool1","tool
 
     # ==================== Action Handlers (Dispatch Table) ====================
 
-    def _handle_estimate(self, task_id: Optional[str], estimation: Optional[Dict], **kwargs) -> str:
+    def _handle_estimate(
+        self, task_id: Optional[str], estimation: Optional[Dict], **kwargs
+    ) -> str:
         """Pre-run: Estimate task complexity and check limits."""
         if not task_id:
             return "Error: 'task_id' is required for 'estimate' action."
@@ -403,9 +421,13 @@ RECOMMENDATION: Breaking into subtasks will improve tracking and enable parallel
         context_hint = ""
         if self._glain:
             # PROACTIVE context retrieval for the specific task
-            logger.info("AxnTool: Proactively querying Glain for context related to task {}", task_id)
+            logger.info(
+                "AxnTool: Proactively querying Glain for context related to task {}",
+                task_id,
+            )
             glain_result = await self._glain.execute(
-                action="query", text=f"context, requirements and recent progress for task {task_id}"
+                action="query",
+                text=f"context, requirements and recent progress for task {task_id}",
             )
             if "Found" in glain_result:
                 context_hint = f"\nContext from Glain:\n{glain_result}"
@@ -414,7 +436,11 @@ RECOMMENDATION: Breaking into subtasks will improve tracking and enable parallel
         importance_hint = ""
         if self._mindot:
             # We might want to check if this task is considered "high importance"
-            mindot_ctx = {"target": "task_importance", "task_id": task_id, "params": params}
+            mindot_ctx = {
+                "target": "task_importance",
+                "task_id": task_id,
+                "params": params,
+            }
             try:
                 mindot_res = await self._mindot.execute(context=mindot_ctx)
                 importance_hint = f"\nMindOT Evaluation: {mindot_res}"
@@ -439,7 +465,9 @@ RECOMMENDATION: Breaking into subtasks will improve tracking and enable parallel
             )
             # Also try to auto-tag entities in the result if possible
             try:
-                entities_res = await self._glain.execute(action="extract_entities", text=f"{result}")
+                entities_res = await self._glain.execute(
+                    action="extract_entities", text=f"{result}"
+                )
                 if "Extracted entities" in entities_res:
                     pass  # Already handled by add
             except OSError:
@@ -455,13 +483,17 @@ RECOMMENDATION: Breaking into subtasks will improve tracking and enable parallel
             return f"Task {task_id} not found."
         return f"Task {task_id} status: {act.status.name}"
 
-    def _handle_set_schedule(self, task_id: Optional[str], schedule: Optional[Dict] = None, **kwargs) -> str:
+    def _handle_set_schedule(
+        self, task_id: Optional[str], schedule: Optional[Dict] = None, **kwargs
+    ) -> str:
         if not task_id or not schedule:
             return "Error: 'task_id' and 'schedule' are required for 'set_schedule'."
         self._processor.set_schedule(schedule)
         return f"Schedule set for task {task_id}"
 
-    def _handle_tasks(self, filters: Optional[Dict] = None, limit: Optional[int] = None, **kwargs) -> str:
+    def _handle_tasks(
+        self, filters: Optional[Dict] = None, limit: Optional[int] = None, **kwargs
+    ) -> str:
         cmd = ["tasks"]
         if filters:
             if status := filters.get("status"):
@@ -489,7 +521,9 @@ RECOMMENDATION: Breaking into subtasks will improve tracking and enable parallel
             return "Error: 'task_id' is required for 'cancel' action."
         return self._run_cli(["cancel", task_id])
 
-    def _handle_monitor(self, task_id: Optional[str], notes: str = "Awaiting verification", **kwargs) -> str:
+    def _handle_monitor(
+        self, task_id: Optional[str], notes: str = "Awaiting verification", **kwargs
+    ) -> str:
         if not task_id:
             return "Error: 'task_id' is required for 'monitor' action."
         return self._run_cli(["monitor", task_id, notes])
@@ -499,7 +533,14 @@ RECOMMENDATION: Breaking into subtasks will improve tracking and enable parallel
             return "Error: 'task_id' is required for 'activate' action."
         return self._run_cli(["activate", task_id])
 
-    def _handle_add(self, title: Optional[str], stream: Optional[str] = None, priority: Optional[str] = None, description: Optional[str] = None, **kwargs) -> str:
+    def _handle_add(
+        self,
+        title: Optional[str],
+        stream: Optional[str] = None,
+        priority: Optional[str] = None,
+        description: Optional[str] = None,
+        **kwargs,
+    ) -> str:
         if not title:
             return "Error: 'title' is required for 'add' action."
         cmd = ["add", title]
@@ -511,7 +552,9 @@ RECOMMENDATION: Breaking into subtasks will improve tracking and enable parallel
             cmd.extend(["--description", description])
         return self._run_cli(cmd)
 
-    def _handle_merge(self, task1: Optional[str] = None, task2: Optional[str] = None, **kwargs) -> str:
+    def _handle_merge(
+        self, task1: Optional[str] = None, task2: Optional[str] = None, **kwargs
+    ) -> str:
         if not task1 or not task2:
             return "Error: 'task1' and 'task2' are required for 'merge' action."
         return self._run_cli(["merge", task1, task2])
@@ -585,19 +628,31 @@ RECOMMENDATION: Breaking into subtasks will improve tracking and enable parallel
                     "enum": list(self._action_handlers.keys()),
                     "description": "Action to perform. CLI commands use the new axn cli for quick operations.",
                 },
-                "task_id": {"type": "string", "description": "ID of the task/action (e.g., OP01, TSK05)."},
-                "params": {"type": "object", "description": "Parameters for running a task."},
+                "task_id": {
+                    "type": "string",
+                    "description": "ID of the task/action (e.g., OP01, TSK05).",
+                },
+                "params": {
+                    "type": "object",
+                    "description": "Parameters for running a task.",
+                },
                 "task_dirs": {
                     "type": "array",
                     "items": {"type": "string"},
                     "description": "Optional list of directories to discover tasks from.",
                 },
-                "schedule": {"type": "object", "description": "Schedule definition for 'set_schedule'."},
+                "schedule": {
+                    "type": "object",
+                    "description": "Schedule definition for 'set_schedule'.",
+                },
                 "estimation": {
                     "type": "object",
                     "description": "Estimation data for task (time_estimate, complexity_factors, tool_estimates).",
                 },
-                "actual_time": {"type": "number", "description": "Actual time spent (for review action)."},
+                "actual_time": {
+                    "type": "number",
+                    "description": "Actual time spent (for review action).",
+                },
                 "actual_tools": {
                     "type": "array",
                     "items": {"type": "string"},
@@ -614,21 +669,51 @@ RECOMMENDATION: Breaking into subtasks will improve tracking and enable parallel
                     "description": "Lessons learned (for review).",
                 },
                 # CLI parameters
-                "title": {"type": "string", "description": "Task title (for 'add' action)."},
-                "stream": {"type": "string", "description": "Stream/project (for 'add', 'update')."},
-                "priority": {"type": "string", "description": "Priority (for 'add', 'update')."},
-                "description": {"type": "string", "description": "Description (for 'add')."},
+                "title": {
+                    "type": "string",
+                    "description": "Task title (for 'add' action).",
+                },
+                "stream": {
+                    "type": "string",
+                    "description": "Stream/project (for 'add', 'update').",
+                },
+                "priority": {
+                    "type": "string",
+                    "description": "Priority (for 'add', 'update').",
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Description (for 'add').",
+                },
                 "status": {"type": "string", "description": "Status (for 'update')."},
-                "notes": {"type": "string", "description": "Notes (for 'monitor', 'update')."},
+                "notes": {
+                    "type": "string",
+                    "description": "Notes (for 'monitor', 'update').",
+                },
                 "disposition": {
                     "type": "string",
                     "description": "Disposition (for 'update'): monitoring, complete, cancel, active",
                 },
-                "task1": {"type": "string", "description": "Primary task ID (for 'merge')."},
-                "task2": {"type": "string", "description": "Secondary task ID (for 'merge')."},
-                "query": {"type": "string", "description": "Search query (for 'search')."},
-                "limit": {"type": "integer", "description": "Limit results (for 'tasks')."},
-                "filters": {"type": "object", "description": "Filters (for 'tasks'): status, priority, stream."},
+                "task1": {
+                    "type": "string",
+                    "description": "Primary task ID (for 'merge').",
+                },
+                "task2": {
+                    "type": "string",
+                    "description": "Secondary task ID (for 'merge').",
+                },
+                "query": {
+                    "type": "string",
+                    "description": "Search query (for 'search').",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Limit results (for 'tasks').",
+                },
+                "filters": {
+                    "type": "object",
+                    "description": "Filters (for 'tasks'): status, priority, stream.",
+                },
             },
             "required": ["action"],
         }
@@ -643,6 +728,7 @@ RECOMMENDATION: Breaking into subtasks will improve tracking and enable parallel
             if handler:
                 # Check if handler is async
                 import inspect
+
                 if inspect.iscoroutinefunction(handler):
                     return await handler(**kwargs)
                 else:

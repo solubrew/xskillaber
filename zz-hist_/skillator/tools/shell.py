@@ -85,8 +85,9 @@ class ExecTool(Tool):
                 else:
                     command = command[3:-3]
 
+            # TODO:0 sanitize command
             process = await asyncio.create_subprocess_shell(
-                command,
+                sanitize_command(command),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=cwd,
