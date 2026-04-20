@@ -12,8 +12,6 @@ import shutil
 from pathlib import Path
 from typing import Optional
 
-from skillator.config import ConfigLoader, get_config
-
 
 class SkillsLoader:
     """
@@ -24,20 +22,18 @@ class SkillsLoader:
     """
     
     def __init__(
-        self, 
-        workspace: Path, 
+        self,
+        workspace: Path,
         builtin_skills_dir: Optional[Path] = None,
-        cache_enabled: bool = True,
-        config_path: Optional[str] = None
+        cache_enabled: bool = True
     ):
         """
         Initialize the skills loader.
-        
+
         Args:
             workspace: Path to the workspace directory.
             builtin_skills_dir: Optional path to builtin skills directory.
             cache_enabled: Whether to cache loaded skills.
-            config_path: Optional path to config.yaml for skill permissions/active status.
         """
         self.workspace = workspace
         self.workspace_skills = workspace / "skills" if workspace else None
@@ -46,8 +42,6 @@ class SkillsLoader:
         self._cache_skills: Optional[list[dict[str, str]]] = None
         self._cache_metadata: dict[str, dict] = {}
         self._cache_summary: Optional[str] = None
-        self._config = ConfigLoader(config_path) if config_path else get_config(config_path)
-        self._config.load()
     
     def _clear_cache(self):
         """Clear the skills cache."""
@@ -74,9 +68,6 @@ class SkillsLoader:
                     if skill_dir.is_dir():
                         skill_file = skill_dir / "SKILL.md"
                         if skill_file.exists():
-                            # Check if skill is active in config
-                            if not self._config.is_skill_active(skill_dir.name):
-                                continue
                             skills.append({
                                 "name": skill_dir.name, 
                                 "path": str(skill_file), 
@@ -89,9 +80,6 @@ class SkillsLoader:
                     if skill_dir.is_dir():
                         skill_file = skill_dir / "SKILL.md"
                         if skill_file.exists() and not any(s["name"] == skill_dir.name for s in skills):
-                            # Check if skill is active in config
-                            if not self._config.is_skill_active(skill_dir.name):
-                                continue
                             skills.append({
                                 "name": skill_dir.name, 
                                 "path": str(skill_file), 

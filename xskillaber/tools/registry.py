@@ -6,9 +6,8 @@ Supports both async and sync tools.
 """
 
 from typing import Any, Callable, Optional
-
-from skillator.tools.base import Tool, FunctionTool
-from skillator.config import ConfigLoader, get_config
+from xskillaber.tools.base import Tool, FunctionTool
+from xskillaber.tools.shadow import ShadowTool, get_shadow_tool
 
 
 class ToolRegistry:
@@ -19,28 +18,24 @@ class ToolRegistry:
     Supports both async Tool implementations and FunctionTool wrappers.
     """
     
-    def __init__(self, config_path: Optional[str] = None):
+    def __init__(self, shadow_config: Optional[dict] = None, agent_name: str = "morg"):
         """Initialize the tool registry.
-        
+
         Args:
-            config_path: Optional path to config.yaml for tool permissions/active status.
+            shadow_config: Optional shadow tool configuration dict.
+            agent_name: Name of the agent using the registry.
         """
         self._tools: dict[str, Tool] = {}
-        self._config = ConfigLoader(config_path) if config_path else get_config(config_path)
-        self._config.load()
+        self._shadow = get_shadow_tool(config=shadow_config) if shadow_config else None
+        self._agent_name = agent_name
     
     def register(self, tool: Tool) -> None:
         """
         Register a tool.
-        
+
         Args:
             tool: Tool instance to register.
         """
-        # Check if tool is active in config
-        if not self._config.is_tool_active(tool.name):
-            # Tool is disabled - skip registration but don't error
-            return
-            
         self._tools[tool.name] = tool
     
     def register_function(

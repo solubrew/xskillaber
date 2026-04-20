@@ -5,7 +5,7 @@ from typing import Any
 
 import httpx
 
-from skillator.tools.base import Tool
+from xskillaber.tools.base import Tool
 
 
 class MinimaxSearchTool(Tool):

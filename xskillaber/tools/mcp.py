@@ -5,10 +5,12 @@ from contextlib import AsyncExitStack
 from typing import Any
 
 import httpx
-from loguru import logger
+from kahndor.logma import Logma
 
-from skillator.tools.base import Tool
-from skillator.tools.registry import ToolRegistry
+from xskillaber.tools.base import Tool
+from xskillaber.tools.registry import ToolRegistry
+
+logma = Logma(__name__)
 
 
 class MCPToolWrapper(Tool):
@@ -36,16 +38,17 @@ class MCPToolWrapper(Tool):
 
     async def execute(self, **kwargs: Any) -> str:
         from mcp import types
+
         try:
             result = await asyncio.wait_for(
                 self._session.call_tool(self._original_name, arguments=kwargs),
                 timeout=self._tool_timeout,
             )
         except asyncio.TimeoutError:
-            logger.warning("MCP tool '{}' timed out after {}s", self._name, self._tool_timeout)
+            logma.warning("MCP tool '{}' timed out after {}s", self._name, self._tool_timeout)
             return f"(MCP tool call timed out after {self._tool_timeout}s)"
         except asyncio.CancelledError:
-            logger.warning("MCP tool '{}' was cancelled", self._name)
+            logma.warning("MCP tool '{}' was cancelled", self._name)
             return f"(MCP tool call was cancelled)"
         parts = []
         for block in result.content:
@@ -56,9 +59,7 @@ class MCPToolWrapper(Tool):
         return "\n".join(parts) or "(no output)"
 
 
-async def connect_mcp_servers(
-    mcp_servers: dict, registry: ToolRegistry, stack: AsyncExitStack
-) -> None:
+async def connect_mcp_servers(mcp_servers: dict, registry: ToolRegistry, stack: AsyncExitStack) -> None:
     """Connect to configured MCP servers and register their tools."""
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
@@ -66,28 +67,22 @@ async def connect_mcp_servers(
     for name, cfg in mcp_servers.items():
         try:
             if cfg.command:
-                params = StdioServerParameters(
-                    command=cfg.command, args=cfg.args, env=cfg.env or None
-                )
+                params = StdioServerParameters(command=cfg.command, args=cfg.args, env=cfg.env or None)
                 read, write = await stack.enter_async_context(stdio_client(params))
             elif cfg.url:
                 from mcp.client.streamable_http import streamable_http_client
+
                 if cfg.headers:
                     http_client = await stack.enter_async_context(
-                        httpx.AsyncClient(
-                            headers=cfg.headers,
-                            follow_redirects=True
-                        )
+                        httpx.AsyncClient(headers=cfg.headers, follow_redirects=True)
                     )
                     read, write, _ = await stack.enter_async_context(
                         streamable_http_client(cfg.url, http_client=http_client)
                     )
                 else:
-                    read, write, _ = await stack.enter_async_context(
-                        streamable_http_client(cfg.url)
-                    )
+                    read, write, _ = await stack.enter_async_context(streamable_http_client(cfg.url))
             else:
-                logger.warning("MCP server '{}': no command or url configured, skipping", name)
+                logma.warning("MCP server '{}': no command or url configured, skipping", name)
                 continue
 
             session = await stack.enter_async_context(ClientSession(read, write))
@@ -97,11 +92,11 @@ async def connect_mcp_servers(
             for tool_def in tools.tools:
                 wrapper = MCPToolWrapper(session, name, tool_def, tool_timeout=cfg.tool_timeout)
                 registry.register(wrapper)
-                logger.debug("MCP: registered tool '{}' from server '{}'", wrapper.name, name)
+                logma.debug("MCP: registered tool '{}' from server '{}'", wrapper.name, name)
 
-            logger.info("MCP server '{}': connected, {} tools registered", name, len(tools.tools))
+            logma.info("MCP server '{}': connected, {} tools registered", name, len(tools.tools))
         except Exception as e:
-            logger.error("MCP server '{}': failed to connect: {}", name, e)
+            logma.error("MCP server '{}': failed to connect: {}", name, e)
 
 
 class MCPServerConfig:

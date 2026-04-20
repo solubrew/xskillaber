@@ -28,8 +28,8 @@ from pathlib import Path
 from loguru import logger
 
 # ======================================Solutions Brewer Library Modules==============================================||
-from condor import condor
-from ogma.logma import Logma
+from kahndor import kahndor
+from kahndor.logma import Logma
 from pycurity.pyhash import self_hashing_function
 from senbot.config.schema import GlainConfig
 from glain import ContextEngine

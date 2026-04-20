@@ -1,5 +1,5 @@
 """
-Skillator - Unified Tool and Skill System for AI Agents.
+xskillaber - Unified Tool and Skill System for AI Agents.
 
 This package provides:
 - Tool: Abstract base class for agent tools
@@ -10,13 +10,13 @@ This package provides:
 
 __version__ = "0.1.0"
 
-from skillator.tools import Tool, FunctionTool, ShadowTool
-from skillator.tools.registry import ToolRegistry
-from skillator.skills import SkillsLoader
+from xskillaber.tools import Tool, FunctionTool, ShadowTool
+from xskillaber.tools.registry import ToolRegistry
+from xskillaber.skills import SkillsLoader
 
 __all__ = [
     "Tool",
-    "FunctionTool", 
+    "FunctionTool",
     "ShadowTool",
     "ToolRegistry",
     "SkillsLoader",

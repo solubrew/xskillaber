@@ -1,6 +1,6 @@
-# senbot Skills
+# xskillaber Skills
 
-This directory contains built-in skills that extend senbot's capabilities.
+This directory contains built-in skills that extend xskillaber's capabilities.
 
 ## Skill Format
 
