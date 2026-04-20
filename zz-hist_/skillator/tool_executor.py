@@ -9,7 +9,7 @@ from loguru import logger
 
 from senbot.agent.error_handler import ErrorHandler
 
-from skillator.tool_manager import ToolManager
+from xskillaber.tool_manager import ToolManager
 from senbot.providers.base import ToolCallRequest
 
 

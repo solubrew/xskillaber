@@ -1,1 +1,1 @@
-"""Tests for skillator package."""
+"""Tests for xskillaber package."""

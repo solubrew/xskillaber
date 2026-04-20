@@ -23,7 +23,7 @@ import pathlib
 
 # ======================================Solutions Brewer Library Modules==============================================||
 from kahndor import kahndor
-from ogma.logma import Logma
+from kahndor.logma import Logma
 from squirl.objnql import txtonql
 
 # ====================================================================================================================||

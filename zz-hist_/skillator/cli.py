@@ -89,7 +89,7 @@ def index_skill_directory(skill_dir: str, backend) -> Dict[str, Any]:
             dependencies=metadata.get('dependencies', []),
             metadata={
                 'skill_path': skill_dir,
-                'skillator': True,
+                'xskillaber': True,
                 'available': metadata.get('available', True),
                 'author': metadata.get('author', ''),
             },

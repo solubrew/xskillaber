@@ -1,10 +1,10 @@
-"""Tools module for skillator."""
+"""Tools module for xskillaber."""
 
-from skillator.tools.base import Tool, FunctionTool
-from skillator.tools.registry import ToolRegistry
-from skillator.tools.mcp import MCPToolWrapper, connect_mcp_servers, MCPServerConfig
-from skillator.tools.web import MinimaxSearchTool, ZaiSearchTool, ZaiWebFetchTool
-from skillator.tools.shadow import ShadowTool, ShadowResult, ShadowRule, get_shadow_tool, reset_shadow_tool
+from xskillaber.tools.base import Tool, FunctionTool
+from xskillaber.tools.registry import ToolRegistry
+from xskillaber.tools.mcp import MCPToolWrapper, connect_mcp_servers, MCPServerConfig
+from xskillaber.tools.web import MinimaxSearchTool, ZaiSearchTool, ZaiWebFetchTool
+from xskillaber.tools.shadow import ShadowTool, ShadowResult, ShadowRule, get_shadow_tool, reset_shadow_tool
 
 __all__ = [
     "Tool",
@@ -17,7 +17,7 @@ __all__ = [
     "ZaiSearchTool",
     "ZaiWebFetchTool",
     "ShadowTool",
-    "ShadowResult", 
+    "ShadowResult",
     "ShadowRule",
     "get_shadow_tool",
     "reset_shadow_tool",

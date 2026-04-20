@@ -6,9 +6,9 @@ from loguru import logger
 
 from senbot.agent.tools.base import Tool
 
-# Try to import ShadowTool from skillator (optional - senbot may not have skillator)
+# Try to import ShadowTool from xskillaber (optional - senbot may not have xskillaber)
 try:
-    from skillator.tools.shadow import ShadowTool
+    from xskillaber.tools.shadow import ShadowTool
 
     SHADOWTOOL_AVAILABLE = True
 except ImportError:
@@ -43,13 +43,13 @@ class ToolRegistry:
         else:
             filtered_config = None
 
-        # Initialize ShadowTool if config provided and skillator is available
+        # Initialize ShadowTool if config provided and xskillaber is available
         if filtered_config and SHADOWTOOL_AVAILABLE:
             config_with_agent = {"shadow": filtered_config, "agent": agent_name}
             self._shadow_tool = ShadowTool(config=config_with_agent)
             logger.info(f"ShadowTool enabled for agent '{agent_name}'")
         elif shadow_config and not SHADOWTOOL_AVAILABLE:
-            logger.warning("ShadowTool config provided but skillator not available")
+            logger.warning("ShadowTool config provided but xskillaber not available")
 
     @property
     def shadow_tool(self) -> Optional[ShadowTool]:

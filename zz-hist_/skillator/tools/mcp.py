@@ -7,8 +7,8 @@ from typing import Any
 import httpx
 from loguru import logger
 
-from skillator.tools.base import Tool
-from skillator.tools.registry import ToolRegistry
+from xskillaber.tools.base import Tool
+from xskillaber.tools.registry import ToolRegistry
 
 
 class MCPToolWrapper(Tool):
@@ -36,6 +36,7 @@ class MCPToolWrapper(Tool):
 
     async def execute(self, **kwargs: Any) -> str:
         from mcp import types
+
         try:
             result = await asyncio.wait_for(
                 self._session.call_tool(self._original_name, arguments=kwargs),
@@ -56,9 +57,7 @@ class MCPToolWrapper(Tool):
         return "\n".join(parts) or "(no output)"
 
 
-async def connect_mcp_servers(
-    mcp_servers: dict, registry: ToolRegistry, stack: AsyncExitStack
-) -> None:
+async def connect_mcp_servers(mcp_servers: dict, registry: ToolRegistry, stack: AsyncExitStack) -> None:
     """Connect to configured MCP servers and register their tools."""
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
@@ -66,26 +65,20 @@ async def connect_mcp_servers(
     for name, cfg in mcp_servers.items():
         try:
             if cfg.command:
-                params = StdioServerParameters(
-                    command=cfg.command, args=cfg.args, env=cfg.env or None
-                )
+                params = StdioServerParameters(command=cfg.command, args=cfg.args, env=cfg.env or None)
                 read, write = await stack.enter_async_context(stdio_client(params))
             elif cfg.url:
                 from mcp.client.streamable_http import streamable_http_client
+
                 if cfg.headers:
                     http_client = await stack.enter_async_context(
-                        httpx.AsyncClient(
-                            headers=cfg.headers,
-                            follow_redirects=True
-                        )
+                        httpx.AsyncClient(headers=cfg.headers, follow_redirects=True)
                     )
                     read, write, _ = await stack.enter_async_context(
                         streamable_http_client(cfg.url, http_client=http_client)
                     )
                 else:
-                    read, write, _ = await stack.enter_async_context(
-                        streamable_http_client(cfg.url)
-                    )
+                    read, write, _ = await stack.enter_async_context(streamable_http_client(cfg.url))
             else:
                 logger.warning("MCP server '{}': no command or url configured, skipping", name)
                 continue

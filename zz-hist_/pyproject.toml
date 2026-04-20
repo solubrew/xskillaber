@@ -1,5 +1,5 @@
 [project]
-name = "skillator"
+name = "xskillaber"
 version = "0.0.1.0.1.2"
 description = "A lightweight personal AI assistant framework"
 requires-python = ">=3.11"
@@ -42,29 +42,29 @@ graph = [
 ]
 
 [project.scripts]
-skillator = "skillator.cli.commands:app"
+xskillaber = "xskillaber.cli.commands:app"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["skillator"]
+packages = ["xskillaber"]
 
 [tool.hatch.build.targets.wheel.sources]
-"skillator" = "skillator"
+"xskillaber" = "xskillaber"
 
 # Include non-Python files in skills
 [tool.hatch.build]
 include = [
-    "skillator/**/*.py",
-    "skillator/skills/**/*.md",
-    "skillator/skills/**/*.sh",
+    "xskillaber/**/*.py",
+    "xskillaber/skills/**/*.md",
+    "xskillaber/skills/**/*.sh",
 ]
 
 [tool.hatch.build.targets.sdist]
 include = [
-    "skillator/",
+    "xskillaber/",
     "README.md",
     "LICENSE",
 ]
@@ -91,11 +91,11 @@ include-package-data = true
 [tool.setuptools.dynamic]
 dependencies = { file = ["requirements.txt"] }
 
-# Flat layout: project root contains "skillator" and a sibling "test_skillator".
+# Flat layout: project root contains "xskillaber" and a sibling "test_xskillaber".
 # Limit discovery to only the actual package.
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["skillator", "skillator.*"]
+include = ["xskillaber", "xskillaber.*"]
 exclude = [
     "test*",
     "tests*",
@@ -106,7 +106,7 @@ exclude = [
 ]
 [tool.setuptools.package-data]
 # keys are package names; globs are relative to the package dirs
-skillator = [
+xskillaber = [
     "**/*.yaml",
 ]
 # Flake8 configuration
