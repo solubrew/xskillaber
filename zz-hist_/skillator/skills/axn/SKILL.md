@@ -1,5 +1,5 @@
 ---
-name: axn
+name: taskaxn
 description: Structured task and action management system. Integrates with MindOT for importance evaluation and Glain for context.
 ---
 

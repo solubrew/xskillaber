@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Callable
 from loguru import logger
 
-# CLI path - use the new projects/axn location
-AXN_CLI_PATH = "/home/solubrew/.senbot/workspace/projects/axn"
+# CLI path - use the new projects/taskaxn location
+AXN_CLI_PATH = "/home/solubrew/.senbot/workspace/projects/taskaxn"
 
 # Constants for magic numbers
 MAX_TIME_MINUTES_DEFAULT = 6
@@ -19,10 +19,10 @@ CLI_TIMEOUT_SECONDS = 30
 WIGUMCLOCK_TIMEOUT_SECONDS = 60
 
 
-from axn.manager import TaskManager
-from axn.process import Processor
-from axn.action import ActionStatus
-from axn.estimation import (
+from taskaxn.manager import TaskManager
+from taskaxn.process import Processor
+from taskaxn.action import ActionStatus
+from taskaxn.estimation import (
     TaskEstimator,
     MAX_TIME_MINUTES,
     MAX_TOOLS,
@@ -89,7 +89,7 @@ status  task_id=<id>
 
 class AxnTool(Tool, ToolValidationMixin, ToolSchemaMixin):
     """
-    Tool to interact with the axn task management module.
+    Tool to interact with the taskaxn task management module.
 
     Provides capabilities to discover, list, and run tasks/actions
     defined in YAML files. Integrates with MindOT for decision making
@@ -125,9 +125,7 @@ class AxnTool(Tool, ToolValidationMixin, ToolSchemaMixin):
         self._mindot = mindot_tool
         # Derive WigumClock script path from workspace so it follows --name
         if workspace is not None:
-            self._wigumclock_script = str(
-                workspace / "skills" / "wigumclock" / "scripts" / "wigumclock.py"
-            )
+            self._wigumclock_script = str(workspace / "skills" / "wigumclock" / "scripts" / "wigumclock.py")
         else:
             self._wigumclock_script = DEFAULT_WIGUMCLOCK_PATH
         self._processor = None
@@ -143,7 +141,7 @@ class AxnTool(Tool, ToolValidationMixin, ToolSchemaMixin):
             try:
                 self._processor = Processor(task_dirs=self._task_dirs)
             except Exception as e:
-                logger.warning(f"Failed to initialize axn Processor: {e}")
+                logger.warning(f"Failed to initialize taskaxn Processor: {e}")
 
         # Build dispatch table for action handlers
         self._action_handlers: Dict[str, Callable] = {
@@ -175,7 +173,7 @@ class AxnTool(Tool, ToolValidationMixin, ToolSchemaMixin):
         """Run AXN CLI command and return output."""
         try:
             result = subprocess.run(
-                ["python3", "-m", "axn.cli"] + sanitize_command(command),
+                ["python3", "-m", "taskaxn.cli"] + sanitize_command(command),
                 cwd=AXN_CLI_PATH,
                 capture_output=True,
                 text=True,
@@ -232,14 +230,12 @@ Task completed! Please provide feedback:
 3. Blockers encountered: _
 4. Lessons learned: _
 
-Run: axn action="review" task_id="{task_id}" actual_time=X tools='["tool1","tool2"]' blockers='["blocker"]' lessons='["lesson"]'
+Run: taskaxn action="review" task_id="{task_id}" actual_time=X tools='["tool1","tool2"]' blockers='["blocker"]' lessons='["lesson"]'
 """
 
     # ==================== Action Handlers (Dispatch Table) ====================
 
-    def _handle_estimate(
-        self, task_id: Optional[str], estimation: Optional[Dict], **kwargs
-    ) -> str:
+    def _handle_estimate(self, task_id: Optional[str], estimation: Optional[Dict], **kwargs) -> str:
         """Pre-run: Estimate task complexity and check limits."""
         if not task_id:
             return "Error: 'task_id' is required for 'estimate' action."
@@ -314,9 +310,7 @@ Run: axn action="review" task_id="{task_id}" actual_time=X tools='["tool1","tool
         # Calculate variance if we have estimates
         variance_info = ""
         if estimation and estimation.get("time_estimate"):
-            variance = self._estimator.calculate_variance(
-                task_id, estimation["time_estimate"], actual_time, "time"
-            )
+            variance = self._estimator.calculate_variance(task_id, estimation["time_estimate"], actual_time, "time")
             variance_info = f"\n⏱️  Time Variance: {variance['variance_percent']}% ({variance['status']})"
 
         return f"✅ Review recorded for {task_id}\nTime: {actual_time}h, Tools: {actual_tools or 'N/A'}{variance_info}\nLessons: {', '.join(lessons) if lessons else 'None'}"
@@ -454,9 +448,7 @@ RECOMMENDATION: Breaking into subtasks will improve tracking and enable parallel
             )
             # Also try to auto-tag entities in the result if possible
             try:
-                entities_res = await self._glain.execute(
-                    action="extract_entities", text=f"{result}"
-                )
+                entities_res = await self._glain.execute(action="extract_entities", text=f"{result}")
                 if "Extracted entities" in entities_res:
                     pass  # Already handled by add
             except OSError:
@@ -472,17 +464,13 @@ RECOMMENDATION: Breaking into subtasks will improve tracking and enable parallel
             return f"Task {task_id} not found."
         return f"Task {task_id} status: {act.status.name}"
 
-    def _handle_set_schedule(
-        self, task_id: Optional[str], schedule: Optional[Dict] = None, **kwargs
-    ) -> str:
+    def _handle_set_schedule(self, task_id: Optional[str], schedule: Optional[Dict] = None, **kwargs) -> str:
         if not task_id or not schedule:
             return "Error: 'task_id' and 'schedule' are required for 'set_schedule'."
         self._processor.set_schedule(schedule)
         return f"Schedule set for task {task_id}"
 
-    def _handle_tasks(
-        self, filters: Optional[Dict] = None, limit: Optional[int] = None, **kwargs
-    ) -> str:
+    def _handle_tasks(self, filters: Optional[Dict] = None, limit: Optional[int] = None, **kwargs) -> str:
         cmd = ["tasks"]
         if filters:
             if status := filters.get("status"):
@@ -510,9 +498,7 @@ RECOMMENDATION: Breaking into subtasks will improve tracking and enable parallel
             return "Error: 'task_id' is required for 'cancel' action."
         return self._run_cli(["cancel", task_id])
 
-    def _handle_monitor(
-        self, task_id: Optional[str], notes: str = "Awaiting verification", **kwargs
-    ) -> str:
+    def _handle_monitor(self, task_id: Optional[str], notes: str = "Awaiting verification", **kwargs) -> str:
         if not task_id:
             return "Error: 'task_id' is required for 'monitor' action."
         return self._run_cli(["monitor", task_id, notes])
@@ -541,9 +527,7 @@ RECOMMENDATION: Breaking into subtasks will improve tracking and enable parallel
             cmd.extend(["--description", description])
         return self._run_cli(cmd)
 
-    def _handle_merge(
-        self, task1: Optional[str] = None, task2: Optional[str] = None, **kwargs
-    ) -> str:
+    def _handle_merge(self, task1: Optional[str] = None, task2: Optional[str] = None, **kwargs) -> str:
         if not task1 or not task2:
             return "Error: 'task1' and 'task2' are required for 'merge' action."
         return self._run_cli(["merge", task1, task2])
@@ -597,7 +581,7 @@ RECOMMENDATION: Breaking into subtasks will improve tracking and enable parallel
 
     @property
     def name(self) -> str:
-        return "axn"
+        return "taskaxn"
 
     @property
     def description(self) -> str:
@@ -615,7 +599,7 @@ RECOMMENDATION: Breaking into subtasks will improve tracking and enable parallel
                 "action": {
                     "type": "string",
                     "enum": list(self._action_handlers.keys()),
-                    "description": "Action to perform. CLI commands use the new axn cli for quick operations.",
+                    "description": "Action to perform. CLI commands use the new taskaxn cli for quick operations.",
                 },
                 "task_id": {
                     "type": "string",
@@ -710,7 +694,7 @@ RECOMMENDATION: Breaking into subtasks will improve tracking and enable parallel
     async def execute(self, action: str, **kwargs: Any) -> str:
         """Execute action using dispatch table."""
         if not AXN_AVAILABLE or not self._processor:
-            return "Error: axn module is not available or failed to initialize."
+            return "Error: taskaxn module is not available or failed to initialize."
 
         try:
             handler = self._action_handlers.get(action)
@@ -726,7 +710,7 @@ RECOMMENDATION: Breaking into subtasks will improve tracking and enable parallel
 
         except Exception as e:
             logger.exception(f"AxnTool error during {action}")
-            return f"Error interacting with axn ({action}): {str(e)}"
+            return f"Error interacting with taskaxn ({action}): {str(e)}"
 
 
 _ACTIONS = """

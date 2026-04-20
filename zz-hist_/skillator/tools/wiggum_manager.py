@@ -68,7 +68,7 @@ class WiggumManager:
 
     async def _create_axn_task(self, task_id: str, task: str) -> None:
         """Create AXN task for tracking."""
-        axn_tool = self.tools.get("axn")
+        axn_tool = self.tools.get("taskaxn")
         if axn_tool:
             try:
                 await axn_tool.execute(
@@ -116,7 +116,7 @@ class WiggumManager:
 
     async def _update_axn_task(self, task_id: str, result: str) -> None:
         """Update AXN task status."""
-        axn_tool = self.tools.get("axn")
+        axn_tool = self.tools.get("taskaxn")
         if axn_tool:
             try:
                 await axn_tool.execute(
@@ -152,7 +152,7 @@ class WiggumManager:
         logger.error("WigumHammer sub-agent failed: {}", error)
 
         # Update AXN as failed
-        axn_tool = self.tools.get("axn")
+        axn_tool = self.tools.get("taskaxn")
         if axn_tool:
             try:
                 await axn_tool.execute(action="update", task_id=task_id, status="failed", result=error)

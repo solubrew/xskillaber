@@ -1,6 +1,6 @@
 """
 Background Task Worker - Continuous AXN Task Processor
-Runs continuously to process pending tasks from axn/tasks directory
+Runs continuously to process pending tasks from taskaxn/tasks directory
 Includes state persistence, checkpoint/resume, and config loading
 
 import logging
@@ -8,6 +8,7 @@ logger = logging.getLogger("task_background_worker")
 KEY FEATURE: Uses WorkflowAXN to execute AXN tasks with full tool access
 Runs continuously regardless of user activity or messaging
 """
+
 import yaml
 import json
 import asyncio
@@ -20,6 +21,7 @@ from threading import Thread
 try:
     from workflowaxn.core.executor import WorkflowExecutor, ExecutionMode
     from workflowaxn.models.workflow import WorkflowDefinition, Step, StepAction, ConditionType
+
     WORKFLOWAXN_AVAILABLE = True
 except ImportError:
     WORKFLOWAXN_AVAILABLE = False
@@ -42,7 +44,7 @@ def _discover_paths(workspace: Path) -> Dict[str, Path]:
     """
     return {
         "workspace": workspace,
-        "axn_dir": workspace / "axn" / "tasks",
+        "axn_dir": workspace / "taskaxn" / "tasks",
         "skills_dir": workspace / "skills",
     }
 
@@ -54,15 +56,17 @@ SKILLS_DIR: Path
 STATE_FILE: Path
 CONFIG_FILE: Path
 
+
 def _initialize_paths(workspace: Path) -> None:
     """Initialize global path variables based on workspace."""
     global _PATHS, AXN_DIR, SKILLS_DIR, STATE_FILE, CONFIG_FILE
 
     _PATHS = _discover_paths(workspace)
-    AXN_DIR = _PATHS.get("axn_dir", workspace / "axn" / "tasks")
+    AXN_DIR = _PATHS.get("axn_dir", workspace / "taskaxn" / "tasks")
     SKILLS_DIR = _PATHS.get("skills_dir", workspace / "skills")
     STATE_FILE = SKILLS_DIR / "task_worker_state.json"
     CONFIG_FILE = SKILLS_DIR / "task_worker_config.yaml"
+
 
 # Initialize with default workspace (will be overridden by HeartbeatService)
 _initialize_paths(Path.home() / ".senbot" / "workspace")
@@ -72,13 +76,13 @@ _initialize_paths(Path.home() / ".senbot" / "workspace")
 def load_worker_config() -> dict:
     """Load background worker configuration."""
     default_config = {
-        'max_runtime_hours': 8,
-        'checkpoint_interval_minutes': 15,
-        'retry_attempts': 3,
-        'notify_on_complete': True,
-        'check_interval_seconds': 30,
-        'max_blocked_retries': 3,
-        'max_concurrent_workers': 3,
+        "max_runtime_hours": 8,
+        "checkpoint_interval_minutes": 15,
+        "retry_attempts": 3,
+        "notify_on_complete": True,
+        "check_interval_seconds": 30,
+        "max_blocked_retries": 3,
+        "max_concurrent_workers": 3,
     }
     if CONFIG_FILE.exists():
         with open(CONFIG_FILE) as f:
@@ -94,23 +98,23 @@ def load_worker_state() -> dict:
         with open(STATE_FILE) as f:
             return json.load(f)
     return {
-        'current_task': None,
-        'active_tasks': [],
-        'completed_tasks': [],
-        'failed_tasks': [],
-        'blockers': [],
-        'blocked_retries': {},
-        'last_checkpoint': None,
-        'start_time': None,
-        'total_completed': 0
+        "current_task": None,
+        "active_tasks": [],
+        "completed_tasks": [],
+        "failed_tasks": [],
+        "blockers": [],
+        "blocked_retries": {},
+        "last_checkpoint": None,
+        "start_time": None,
+        "total_completed": 0,
     }
 
 
 def save_worker_state(state: dict):
     """Persist state to disk for checkpoint/resume."""
-    state['last_checkpoint'] = datetime.now().isoformat()
+    state["last_checkpoint"] = datetime.now().isoformat()
     STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    with open(STATE_FILE, 'w') as f:
+    with open(STATE_FILE, "w") as f:
         json.dump(state, f, indent=2)
 
 
@@ -135,10 +139,10 @@ class TaskExecutor:
     def check_task_status(self, task_id: str) -> Dict:
         """Check if a task is still running or completed."""
         if task_id in self._results:
-            return {'status': 'COMPLETED', 'result': self._results[task_id]}
+            return {"status": "COMPLETED", "result": self._results[task_id]}
         elif task_id in self._active_tasks:
-            return {'status': 'RUNNING', 'started': self._active_tasks[task_id].get('started_at')}
-        return {'status': 'UNKNOWN'}
+            return {"status": "RUNNING", "started": self._active_tasks[task_id].get("started_at")}
+        return {"status": "UNKNOWN"}
 
     def get_active_count(self) -> int:
         """Get count of active tasks based on state file."""
@@ -176,7 +180,7 @@ class TaskBackgroundWorker:
             try:
                 self._workflow_executor = WorkflowExecutor(
                     execution_mode=ExecutionMode.HYBRID,  # Use subagents for parallel steps
-                    max_parallel_steps=self.config.get('max_concurrent_workers', 3),
+                    max_parallel_steps=self.config.get("max_concurrent_workers", 3),
                     logger=self._logger,
                     mindot_enabled=False,  # MindOT handled by main agent
                 )
@@ -191,7 +195,7 @@ class TaskBackgroundWorker:
 
         # Override interval from config
         global CHECK_INTERVAL_SECONDS
-        CHECK_INTERVAL_SECONDS = self.config.get('check_interval_seconds', 30)
+        CHECK_INTERVAL_SECONDS = self.config.get("check_interval_seconds", 30)
 
         self._print_startup_status()
 
@@ -202,7 +206,7 @@ class TaskBackgroundWorker:
     def set_subagent_bus(self, bus):
         """Set the SubagentBus after initialization (for future use)."""
         self._subagent_bus = bus
-    
+
     def _cleanup_completed_tasks(self) -> None:
         """
         Remove completed workflow task entries and handle finished tasks.
@@ -230,16 +234,16 @@ class TaskBackgroundWorker:
 
                     # Update completed tasks list if not already tracked
                     if status == "COMPLETED":
-                        if 'completed_tasks' not in self.state:
-                            self.state['completed_tasks'] = []
-                        if task_id not in self.state['completed_tasks']:
-                            self.state['completed_tasks'].append(task_id)
-                            self.state['total_completed'] = len(self.state['completed_tasks'])
+                        if "completed_tasks" not in self.state:
+                            self.state["completed_tasks"] = []
+                        if task_id not in self.state["completed_tasks"]:
+                            self.state["completed_tasks"].append(task_id)
+                            self.state["total_completed"] = len(self.state["completed_tasks"])
                     elif status == "FAILED":
-                        if 'failed_tasks' not in self.state:
-                            self.state['failed_tasks'] = []
-                        if task_id not in self.state['failed_tasks']:
-                            self.state['failed_tasks'].append(task_id)
+                        if "failed_tasks" not in self.state:
+                            self.state["failed_tasks"] = []
+                        if task_id not in self.state["failed_tasks"]:
+                            self.state["failed_tasks"].append(task_id)
 
                     # Remove from active_tasks list
                     logger.warning(f"Background Worker: Cleaning up task entry: {task_id}")
@@ -257,7 +261,7 @@ class TaskBackgroundWorker:
         if len(running_tasks) != len(self.state.get("active_tasks", [])):
             self.state["active_tasks"] = running_tasks
             save_worker_state(self.state)
-            cleaned = len(self.state.get('active_tasks', [])) - len(running_tasks)
+            cleaned = len(self.state.get("active_tasks", [])) - len(running_tasks)
             logger.warning(f"Background Worker: Cleaned up {cleaned} completed task entries")
 
     def _print_startup_status(self):
@@ -272,7 +276,7 @@ class TaskBackgroundWorker:
         yaml_count = 0
         if AXN_DIR.exists():
             yaml_files = list(AXN_DIR.glob("*.yaml"))
-            yaml_count = len([f for f in yaml_files if not f.name.startswith('.') and 'sync-conflict' not in f.name])
+            yaml_count = len([f for f in yaml_files if not f.name.startswith(".") and "sync-conflict" not in f.name])
         logger.warning(f"\n📄 Task YAML files found: {yaml_count}")
 
         # WorkflowAXN status
@@ -301,17 +305,13 @@ class TaskBackgroundWorker:
         logger.warning(f"   - Active tasks: {len(self.state.get('active_tasks', []))}")
 
         logger.warning("=" * 70 + "\n")
-    
+
     def process_tasks(self) -> Dict:
         """Main entry point for processing tasks (called continuously)."""
         # Clean up completed task entries first
         self._cleanup_completed_tasks()
 
-        result = {
-            'tasks_processed': 0,
-            'tasks_started': 0,
-            'errors': []
-        }
+        result = {"tasks_processed": 0, "tasks_started": 0, "errors": []}
 
         # Get pending tasks directly from AXN directory
         pending_tasks = self._load_tasks_from_directory()
@@ -320,8 +320,8 @@ class TaskBackgroundWorker:
             # No pending tasks - this is normal
             return result
 
-        max_concurrent = self.config.get('max_concurrent_workers', 3)
-        active_count = len(self.state.get('active_tasks', []))
+        max_concurrent = self.config.get("max_concurrent_workers", 3)
+        active_count = len(self.state.get("active_tasks", []))
 
         for task in pending_tasks:
             if active_count >= max_concurrent:
@@ -330,15 +330,15 @@ class TaskBackgroundWorker:
 
             try:
                 task_result = self.execute_task(task)
-                result['tasks_processed'] += 1
+                result["tasks_processed"] += 1
 
-                if task_result.get('task_executed'):
-                    result['tasks_started'] += 1
+                if task_result.get("task_executed"):
+                    result["tasks_started"] += 1
                     logger.warning(f"Background Worker: Started execution for {task.get('id')}")
                     active_count += 1
 
             except Exception as e:
-                result['errors'].append(str(e))
+                result["errors"].append(str(e))
                 logger.warning(f"Background Worker: Error: {e}")
 
         return result
@@ -361,20 +361,20 @@ class TaskBackgroundWorker:
         yaml_tasks = {}
 
         for yaml_file in AXN_DIR.glob("*.yaml"):
-            if yaml_file.name.startswith('.'):
+            if yaml_file.name.startswith("."):
                 continue
-            if 'sync-conflict' in yaml_file.name:
+            if "sync-conflict" in yaml_file.name:
                 continue
-            if yaml_file.name.endswith(('-removed.yaml', '-merged.yaml', '-complete.yaml', '-cancelled.yaml')):
+            if yaml_file.name.endswith(("-removed.yaml", "-merged.yaml", "-complete.yaml", "-cancelled.yaml")):
                 continue
-            if '-complete' in yaml_file.name or '-blocked' in yaml_file.name or '-failed' in yaml_file.name:
+            if "-complete" in yaml_file.name or "-blocked" in yaml_file.name or "-failed" in yaml_file.name:
                 continue
 
             try:
                 with open(yaml_file) as f:
                     task = yaml.safe_load(f)
                     if task:
-                        task_id = task.get('id', yaml_file.stem)
+                        task_id = task.get("id", yaml_file.stem)
                         yaml_tasks[task_id] = task
             except Exception as e:
                 logger.warning(f"Error loading {yaml_file}: {e}")
@@ -407,8 +407,8 @@ class TaskBackgroundWorker:
     def get_pending_tasks(self, limit: int = 5) -> List[Dict]:
         """Get multiple pending tasks for concurrent processing."""
         queue = self._load_tasks_from_directory()
-        max_concurrent = self.config.get('max_concurrent_workers', 3)
-        return queue[:min(limit, max_concurrent)]
+        max_concurrent = self.config.get("max_concurrent_workers", 3)
+        return queue[: min(limit, max_concurrent)]
 
     def _is_blocked(self, task: Dict) -> bool:
         """Check if task is blocked by dependencies."""
@@ -417,8 +417,8 @@ class TaskBackgroundWorker:
             return False
 
         task_id = task.get("id", "unknown")
-        retry_count = self.state.get('blocked_retries', {}).get(task_id, 0)
-        max_retries = self.config.get('max_blocked_retries', 3)
+        retry_count = self.state.get("blocked_retries", {}).get(task_id, 0)
+        max_retries = self.config.get("max_blocked_retries", 3)
 
         for dep_id in deps:
             dep_file = AXN_DIR / f"{dep_id}.yaml"
@@ -427,9 +427,9 @@ class TaskBackgroundWorker:
                     dep_task = yaml.safe_load(f)
                     dep_status = dep_task.get("status", "").upper()
                     if dep_status not in ["DONE", "COMPLETED"]:
-                        if 'blocked_retries' not in self.state:
-                            self.state['blocked_retries'] = {}
-                        self.state['blocked_retries'][task_id] = retry_count + 1
+                        if "blocked_retries" not in self.state:
+                            self.state["blocked_retries"] = {}
+                        self.state["blocked_retries"][task_id] = retry_count + 1
                         save_worker_state(self.state)
 
                         if retry_count >= max_retries:
@@ -437,8 +437,8 @@ class TaskBackgroundWorker:
                         logger.warning(f"⏸️ {task_id}: Blocked by {dep_id} (retry {retry_count + 1}/{max_retries})")
                         return True
 
-        if task_id in self.state.get('blocked_retries', {}):
-            del self.state['blocked_retries'][task_id]
+        if task_id in self.state.get("blocked_retries", {}):
+            del self.state["blocked_retries"][task_id]
             save_worker_state(self.state)
 
         return False
@@ -482,8 +482,8 @@ class TaskBackgroundWorker:
             logger.warning(f"Background Worker: Executing task {task_id} - {title}")
 
             # Check concurrent task limit
-            active_count = len(self.state.get('active_tasks', []))
-            max_concurrent = self.config.get('max_concurrent_workers', 3)
+            active_count = len(self.state.get("active_tasks", []))
+            max_concurrent = self.config.get("max_concurrent_workers", 3)
 
             if active_count >= max_concurrent:
                 logger.warning(f"SKIPPED {task_id}: Max concurrent tasks ({max_concurrent}) reached")
@@ -515,25 +515,26 @@ class TaskBackgroundWorker:
                         except Exception as e:
                             error_msg = f"Exception in background execution: {e}"
                             logger.warning(f"Background Worker: Background thread: {error_msg}")
-                            self.task_executor._results[task_id] = {
-                                "error": error_msg,
-                                "status": "FAILED"
-                            }
+                            self.task_executor._results[task_id] = {"error": error_msg, "status": "FAILED"}
 
                     # Start background thread - this is NON-BLOCKING
                     thread = Thread(target=_execute_in_thread, daemon=True, name=f"task-{task_id}-workflow")
                     thread.start()
-                    logger.warning(f"Background Worker: Started background workflow execution for task {task_id} (non-blocking)")
+                    logger.warning(
+                        f"Background Worker: Started background workflow execution for task {task_id} (non-blocking)"
+                    )
 
                     # Track this task
-                    if 'active_tasks' not in self.state:
-                        self.state['active_tasks'] = []
-                    self.state['active_tasks'].append({
-                        "task_id": task_id,
-                        "workflow_id": f"workflow-{task_id}",
-                        "started_at": datetime.now().isoformat(),
-                        "status": "RUNNING"
-                    })
+                    if "active_tasks" not in self.state:
+                        self.state["active_tasks"] = []
+                    self.state["active_tasks"].append(
+                        {
+                            "task_id": task_id,
+                            "workflow_id": f"workflow-{task_id}",
+                            "started_at": datetime.now().isoformat(),
+                            "status": "RUNNING",
+                        }
+                    )
                     save_worker_state(self.state)
 
                     # Return immediately - main thread is NOT blocked!
@@ -567,11 +568,11 @@ class TaskBackgroundWorker:
             logger.warning(f"Background Worker: WorkflowAXN not available for task {task.get('id')}")
             return None
 
-        task_id = task.get('id', 'unknown')
-        title = task.get('title', 'Untitled')
-        description = task.get('description', '')
-        plan = task.get('plan', [])
-        dependencies = task.get('dependencies', [])
+        task_id = task.get("id", "unknown")
+        title = task.get("title", "Untitled")
+        description = task.get("description", "")
+        plan = task.get("plan", [])
+        dependencies = task.get("dependencies", [])
 
         # Create steps from the plan
         steps = []
@@ -590,15 +591,17 @@ class TaskBackgroundWorker:
 
         # If no plan steps, create a default execution step
         if not steps:
-            steps.append(Step(
-                step_id=f"{task_id}_step_1",
-                action=StepAction.EXECUTE,
-                description=f"Execute task: {title}",
-                inputs={
-                    "task_id": task_id,
-                    "task_path": str(task_path),
-                },
-            ))
+            steps.append(
+                Step(
+                    step_id=f"{task_id}_step_1",
+                    action=StepAction.EXECUTE,
+                    description=f"Execute task: {title}",
+                    inputs={
+                        "task_id": task_id,
+                        "task_path": str(task_path),
+                    },
+                )
+            )
 
         # Create workflow definition
         workflow_def = WorkflowDefinition(
@@ -613,7 +616,7 @@ class TaskBackgroundWorker:
                 "stream": task.get("stream", "unknown"),
                 "dependencies": dependencies,
                 "created_at": task.get("created_at", datetime.now().isoformat()),
-            }
+            },
         )
 
         return workflow_def
@@ -625,10 +628,10 @@ class TaskBackgroundWorker:
         This provides full tool access (read_file, write_file, exec, glain, mindot, etc.)
         and proper task execution that SubagentBus cannot provide.
         """
-        task_id = task.get('id', 'unknown')
+        task_id = task.get("id", "unknown")
         result = {
             "task_id": task_id,
-            "title": task.get('title', 'Untitled'),
+            "title": task.get("title", "Untitled"),
             "started_at": datetime.now().isoformat(),
             "status": "IN_PROGRESS",
             "blocked": False,
@@ -693,28 +696,28 @@ class TaskBackgroundWorker:
     def get_status(self) -> Dict:
         """Get current background worker status."""
         return {
-            'completed_today': len(self.tasks_completed_today),
-            'total_completed': self.state.get('total_completed', 0),
-            'failed': len(self.state.get('failed_tasks', [])),
-            'blockers': len(self.state.get('blockers', [])),
-            'active_tasks': len(self.state.get('active_tasks', [])),
-            'last_checkpoint': self.state.get('last_checkpoint'),
-            'config': self.config
+            "completed_today": len(self.tasks_completed_today),
+            "total_completed": self.state.get("total_completed", 0),
+            "failed": len(self.state.get("failed_tasks", [])),
+            "blockers": len(self.state.get("blockers", [])),
+            "active_tasks": len(self.state.get("active_tasks", [])),
+            "last_checkpoint": self.state.get("last_checkpoint"),
+            "config": self.config,
         }
 
     # === CHECKPOINT / RESUME ===
     def checkpoint(self, task_id: str = None):
         """Save current state checkpoint."""
         if task_id:
-            self.state['current_task'] = task_id
-        self.state['total_completed'] = len(self.state.get('completed_tasks', []))
+            self.state["current_task"] = task_id
+        self.state["total_completed"] = len(self.state.get("completed_tasks", []))
         save_worker_state(self.state)
         logger.warning(f"💾 Checkpoint saved: {task_id or 'general'}")
 
     def resume(self) -> Optional[Dict]:
         """Resume from checkpoint."""
         state = load_worker_state()
-        current = state.get('current_task')
+        current = state.get("current_task")
         if current:
             task_file = AXN_DIR / f"{current}.yaml"
             if task_file.exists():
@@ -731,7 +734,9 @@ class TaskBackgroundWorker:
         status = result.get("status", "")
         if status not in ["SPAWNED", "WAITING"]:
             task_file = AXN_DIR / f"{task_id}.yaml"
-            task_status = "DONE" if status in ["COMPLETED", "SPAWNED"] else ("BLOCKED" if status == "BLOCKED" else "FAILED")
+            task_status = (
+                "DONE" if status in ["COMPLETED", "SPAWNED"] else ("BLOCKED" if status == "BLOCKED" else "FAILED")
+            )
 
             if task_file.exists():
                 with open(task_file) as f:

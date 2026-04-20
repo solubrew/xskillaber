@@ -164,7 +164,7 @@ class ToolManager:
         if not wiggum_config or not wiggum_config.enabled:
             return
 
-        axn_tool = self.registry.get("axn")
+        axn_tool = self.registry.get("taskaxn")
         telegram_tool = self.registry.get("telegram")
         glain_tool = self.registry.get("glain")
 

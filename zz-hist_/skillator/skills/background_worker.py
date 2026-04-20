@@ -61,7 +61,7 @@ def _discover_paths(workspace: Path) -> Dict[str, Path]:
     """
     return {
         "workspace": workspace,
-        "axn_dir": workspace / "axn" / "tasks",
+        "axn_dir": workspace / "taskaxn" / "tasks",
         "skills_dir": workspace / "skills",
     }
 
@@ -79,7 +79,7 @@ def _initialize_paths(workspace: Path) -> None:
     global _PATHS, AXN_DIR, SKILLS_DIR, STATE_FILE, CONFIG_FILE
 
     _PATHS = _discover_paths(workspace)
-    AXN_DIR = _PATHS.get("axn_dir", workspace / "axn" / "tasks")
+    AXN_DIR = _PATHS.get("axn_dir", workspace / "taskaxn" / "tasks")
     SKILLS_DIR = _PATHS.get("skills_dir", workspace / "skills")
     STATE_FILE = SKILLS_DIR / "task_worker_state.json"
     CONFIG_FILE = SKILLS_DIR / "background_worker_config.yaml"
