@@ -8,7 +8,7 @@ from senbot.agent.tools.base import Tool
 
 # Try to import ShadowTool from xskillaber (optional - senbot may not have xskillaber)
 try:
-    from xskillaber.tools.shadow import ShadowTool
+    from xskillaber.shadow import ShadowTool
 
     SHADOWTOOL_AVAILABLE = True
 except ImportError:

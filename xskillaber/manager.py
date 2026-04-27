@@ -20,33 +20,32 @@ import asyncio
 import json
 import os
 import re
-import sys
 from dataclasses import dataclass
 from enum import Enum
 from os.path import dirname, join
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
+from typing import Any, Optional
 
 # ======================================Solutions Brewer Library Modules==============================================||
 from kahndor.logma import Logma
-from xskillaber.tools.axn import AxnTool
-from xskillaber.tools.cron import CronTool
+from xskillaber.tools.taskaxn import AxnTool
+from xskillaber.cron import CronTool
 from xskillaber.tools.dalphin import DalphinTool
 from xskillaber.tools.experience import ExperienceTool
-from xskillaber.tools.filesystem import EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
+from xskillaber.tools.system.filesystem import EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
 from xskillaber.tools.glain import GlainTool
 from xskillaber.tools.message import MessageTool
-from xskillaber.tools.pycurity import PycurityTool
+from xskillaber.tools.pycurity.pycurity import PycurityTool
 from xskillaber.tools.registry import ToolRegistry
 from xskillaber.tools.sandstone_health import SandstoneHealthTool
-from xskillaber.tools.sasquatch import SasquatchTool
-from xskillaber.tools.shell import ExecTool
-from xskillaber.tools.spawn import SpawnTool
-from xskillaber.tools.spawn_zmq import SpawnSubagentTool
-from xskillaber.tools.titan import TitanTool
+from xskillaber.extensions.sasquatch.sasquatch import SasquatchTool
+from xskillaber.tools.system.shell import ExecTool
+from xskillaber.tools.subagent.spawn import SpawnTool
+from xskillaber.tools.subagent.spawn_zmq import SpawnSubagentTool
+from xskillaber.extensions.titan.titan import TitanTool
 from xskillaber.tools.web import WebFetchTool, WebSearchTool
 from xskillaber.tools.wiggum import WiggumTool
-from xskillaber.tools.wiggum_clock import WiggumClockTool
+from xskillaber.tools.wiggum.wiggum_clock import WiggumClockTool
 
 # ====================================================================================================================||
 here = join(dirname(__file__), "")  # ||
@@ -1083,13 +1082,13 @@ class ToolManager:
         if not zmq_manager:
             return
 
-        from xskillaber.tools.subagent_bus import (
+        from xskillaber.tools.subagent.subagent_bus import (
             SubagentStatusTool,
             ListSubagentsTool,
             KillSubagentTool,
             SubagentCompletionTool,
         )
-        from xskillaber.tools.subagent_bus_extended import SubagentBusStatusReportTool
+        from xskillaber.tools.subagent.subagent_bus_extended import SubagentBusStatusReportTool
 
         self.registry.register(SubagentStatusTool(zmq_manager=zmq_manager))
         self.registry.register(ListSubagentsTool(zmq_manager=zmq_manager))
@@ -1128,7 +1127,7 @@ class ToolManager:
         if not process_manager:
             return
 
-        from xskillaber.tools.process_status import ProcessStatusTool
+        from xskillaber.tools.system.process_status import ProcessStatusTool
 
         self.registry.register(ProcessStatusTool(process_manager=process_manager))
         logma.info("ProcessStatusTool registered")
@@ -1166,7 +1165,7 @@ class ToolManager:
             if isinstance(spawn_tool, SpawnTool):
                 spawn_tool.set_context(channel, chat_id)
             # Import ZMQ spawn tool type check
-            from xskillaber.tools.spawn_zmq import SpawnSubagentTool
+            from xskillaber.tools.subagent.spawn_zmq import SpawnSubagentTool
 
             if isinstance(spawn_tool, SpawnSubagentTool):
                 spawn_tool.set_context(channel, chat_id)
@@ -1177,7 +1176,7 @@ class ToolManager:
 
         # Update SubagentBusStatusReportTool with agent loop reference
         if status_report_tool := self.registry.get("subagent_bus_status_report"):
-            from xskillaber.tools.subagent_bus_extended import (
+            from xskillaber.tools.subagent.subagent_bus_extended import (
                 SubagentBusStatusReportTool,
             )
 

@@ -1,12 +1,42 @@
 """Glain context engine tool."""
 
+# @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@||
+"""
+---
+<(META)>:
+	docid:
+	name:
+	description: >
+	version: 0.0.0.0.0.0
+	authority: filesystem
+	security: seclvl2
+	<(WT)>: -32
+"""
+# -*- coding: utf-8 -*
+# ======================================Standard Library Modules======================================================||
+from os.path import abspath, dirname, join
+import datetime as dt
+
+# ======================================3rd Party Library Modules=====================================================||
+
+# ======================================Solutions Brewer Library Modules==============================================||
+from kahndor import kahndor
+from kahndor.logma import Logma
+
+# ====================================================================================================================||
+here = join(dirname(__file__), "")  # ||
+log = True
+logma = Logma(__name__)
+
+# ====================================================================================================================||
+pxcfg = join(here, "_data_", ".yaml")
+
+
 import json
 from typing import Any
 
-try:
-    from glain import ContextEngine
-except ImportError:
-    ContextEngine = None  # type: ignore
+from glain import ContextEngine
+
 
 from xskillaber.tools.base import Tool
 from xskillaber.tools.mixins import ToolValidationMixin, ToolSchemaMixin
@@ -174,9 +204,7 @@ def _link_docs_action(self, doc_id, doc_id_b, **kwargs):
 def _ingest_action(self, source, source_type, metadata, **kwargs):
     if not source or not source_type:
         return "Error: 'source' and 'source_type' (url/file/api) are required for 'ingest'."
-    result = self._engine.ingest(
-        source=source, source_type=source_type, metadata=metadata
-    )
+    result = self._engine.ingest(source=source, source_type=source_type, metadata=metadata)
     return f"Ingestion complete: {result}"
 
 
@@ -282,9 +310,7 @@ def _graph_add_action(self, doc_id, **kwargs):
     if doc_id is None:
         return "Error: 'doc_id' is required for 'graph_add'."
     if not self._engine._ensure_graph():
-        return (
-            "SQuirL graph store not available. Check SQuirL/Graph connection settings."
-        )
+        return "SQuirL graph store not available. Check SQuirL/Graph connection settings."
     doc = self._engine.db.get_document(doc_id)
     if not doc:
         return f"Document {doc_id} not found."
@@ -319,16 +345,8 @@ def _graph_paths_action(self, entity, entity_b, **kwargs):
     related_b = self._engine.graph.get_related_entities(entity_b)
 
     # Find common entities
-    entities_a = {
-        r.get("entity", {}).get("name")
-        for r in related_a
-        if isinstance(r.get("entity"), dict)
-    }
-    entities_b = {
-        r.get("entity", {}).get("name")
-        for r in related_b
-        if isinstance(r.get("entity"), dict)
-    }
+    entities_a = {r.get("entity", {}).get("name") for r in related_a if isinstance(r.get("entity"), dict)}
+    entities_b = {r.get("entity", {}).get("name") for r in related_b if isinstance(r.get("entity"), dict)}
     common = entities_a & entities_b
 
     if common:
@@ -339,9 +357,7 @@ def _graph_paths_action(self, entity, entity_b, **kwargs):
 async def _close_context_action(self, task, success, result, entity, doc_id, **kwargs):
     if not task:
         return "Error: 'task' is required for 'close_context'."
-    return await self.close_context(
-        task=task, success=success, result=result, entity=entity, linked_doc_id=doc_id
-    )
+    return await self.close_context(task=task, success=success, result=result, entity=entity, linked_doc_id=doc_id)
 
 
 # Action dispatch table
@@ -389,9 +405,7 @@ class GlainTool(Tool, ToolValidationMixin, ToolSchemaMixin):
         use_hybrid: bool = True,
         use_overlay: bool = False,
     ):
-        self._engine = ContextEngine(
-            db_path=db_path, device=device, model_name=model_name
-        )
+        self._engine = ContextEngine(db_path=db_path, device=device, model_name=model_name)
         self._default_use_hybrid = use_hybrid
         self._default_use_overlay = use_overlay
 
@@ -403,8 +417,7 @@ class GlainTool(Tool, ToolValidationMixin, ToolSchemaMixin):
     def description(self) -> str:
         return (
             "Interact with the Glain context engine for long-term knowledge management. "
-            "Use it to query, add, summarize, and manage knowledge storage and graphs.\n\n"
-            + _ACTIONS
+            "Use it to query, add, summarize, and manage knowledge storage and graphs.\n\n" + _ACTIONS
         )
 
     @property
@@ -660,3 +673,8 @@ class GlainTool(Tool, ToolValidationMixin, ToolSchemaMixin):
                 pass  # Graph is optional, don't fail the closure
 
         return f"Context closed: {status} → Document ID: {doc_id}"
+
+
+# ====================================================================================================================||
+
+# @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@||

@@ -7,17 +7,17 @@ Supports both async and sync tools.
 
 from typing import Any, Callable, Optional
 from xskillaber.tools.base import Tool, FunctionTool
-from xskillaber.tools.shadow import ShadowTool, get_shadow_tool
+from xskillaber.shadow import get_shadow_tool
 
 
 class ToolRegistry:
     """
     Registry for agent tools.
-    
+
     Allows dynamic registration and execution of tools.
     Supports both async Tool implementations and FunctionTool wrappers.
     """
-    
+
     def __init__(self, shadow_config: Optional[dict] = None, agent_name: str = "morg"):
         """Initialize the tool registry.
 
@@ -28,7 +28,7 @@ class ToolRegistry:
         self._tools: dict[str, Tool] = {}
         self._shadow = get_shadow_tool(config=shadow_config) if shadow_config else None
         self._agent_name = agent_name
-    
+
     def register(self, tool: Tool) -> None:
         """
         Register a tool.
@@ -37,83 +37,83 @@ class ToolRegistry:
             tool: Tool instance to register.
         """
         self._tools[tool.name] = tool
-    
+
     def register_function(
-        self, 
-        func: Callable, 
-        name: Optional[str] = None, 
+        self,
+        func: Callable,
+        name: Optional[str] = None,
         description: Optional[str] = None,
-        parameter_schema: Optional[dict[str, Any]] = None
+        parameter_schema: Optional[dict[str, Any]] = None,
     ) -> FunctionTool:
         """
         Register a Python function as a tool.
-        
+
         Args:
             func: The Python function to wrap as a tool.
             name: Optional tool name.
             description: Optional description.
             parameter_schema: Optional custom JSON schema.
-            
+
         Returns:
             The created FunctionTool instance.
         """
         tool = FunctionTool(func, name, description, parameter_schema)
         self.register(tool)
         return tool
-    
+
     def unregister(self, name: str) -> None:
         """
         Unregister a tool by name.
-        
+
         Args:
             name: Tool name to unregister.
         """
         self._tools.pop(name, None)
-    
+
     def get(self, name: str) -> Optional[Tool]:
         """
         Get a tool by name.
-        
+
         Args:
             name: Tool name.
-            
+
         Returns:
             Tool instance or None if not found.
         """
         return self._tools.get(name)
-    
+
     def has(self, name: str) -> bool:
         """
         Check if a tool is registered.
-        
+
         Args:
             name: Tool name.
-            
+
         Returns:
             True if tool is registered.
         """
         return name in self._tools
-    
+
     def get_definitions(self) -> list[dict[str, Any]]:
         """
         Get all tool definitions in OpenAI function calling format.
-        
+
         Returns:
             List of tool schema definitions.
         """
         return [tool.to_schema() for tool in self._tools.values()]
-    
+
     async def execute(self, name: str, params: dict[str, Any]) -> str:
         """
         Execute a tool by name with given parameters.
-        
+
         Args:
             name: Tool name.
             params: Tool parameters.
-            
+
         Returns:
             Tool execution result as string.
-            
+
         Raises:
             KeyError: If tool not found.
         """
@@ -128,14 +128,14 @@ class ToolRegistry:
             return await tool.execute(**params)
         except Exception as e:
             return f"Error executing {name}: {str(e)}"
-    
+
     @property
     def tool_names(self) -> list[str]:
         """Get list of registered tool names."""
         return list(self._tools.keys())
-    
+
     def __len__(self) -> int:
         return len(self._tools)
-    
+
     def __contains__(self, name: str) -> bool:
         return name in self._tools
