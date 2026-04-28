@@ -148,8 +148,8 @@ class ToolExecutor:
     ) -> ToolResult:
         """Execute a single tool call with error handling."""
         try:
-            # SPECIAL HANDLING: Run wiggum in sub-agent background task
-            if tool_call.name == "wiggum" and self.wiggum_manager:
+            # SPECIAL HANDLING: Run wiggumhammer in sub-agent background task
+            if tool_call.name == "wiggumhammer" and self.wiggum_manager:
                 task_args = tool_call.arguments
                 task_description = task_args.get("task", "Wiggum task")
                 task_id = f"wiggum_{tool_call.id}_{int(asyncio.get_event_loop().time())}"

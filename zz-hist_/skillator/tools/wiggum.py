@@ -21,16 +21,16 @@ def _aggressive_truncate(messages: list, max_chars: int = MAX_PROMPT_CHARS) -> l
     """
     if not messages:
         return messages
-    
+
     # First, limit message count
     limited = messages[-MAX_MESSAGES:] if len(messages) > MAX_MESSAGES else messages
-    
+
     # Calculate current size
     current_size = sum(len(str(m.get("content", ""))) for m in limited)
-    
+
     if current_size <= max_chars:
         return limited
-    
+
     # Need to truncate individual messages
     truncated = []
     for msg in limited:
@@ -38,7 +38,7 @@ def _aggressive_truncate(messages: list, max_chars: int = MAX_PROMPT_CHARS) -> l
         if len(content) > MAX_TOOL_OUTPUT:
             content = content[:MAX_TOOL_OUTPUT] + f"\n... [truncated {len(content) - MAX_TOOL_OUTPUT} chars]"
         truncated.append({**msg, "content": content})
-    
+
     return truncated
 
 
@@ -71,7 +71,7 @@ class WiggumTool(Tool):
 
     @property
     def name(self) -> str:
-        return "wiggum"
+        return "wiggumhammer"
 
     @property
     def description(self) -> str:
@@ -105,7 +105,7 @@ class WiggumTool(Tool):
         """
         # Run the actual loop in background to avoid blocking main agent
         asyncio.create_task(self._run_wiggum_background(task, max_iterations, model))
-        
+
         # Return immediately - don't block the main agent loop
         return (
             f"🎯 Ralph Wiggum sub-agent started in background for task: {task[:60]}...\n"
@@ -118,7 +118,7 @@ class WiggumTool(Tool):
     ) -> None:
         """Background task that runs the actual Wiggum loop."""
         task_id = None
-        
+
         # 1. Create AXN task at start
         if self._axn_tool:
             try:
@@ -128,7 +128,7 @@ class WiggumTool(Tool):
                     task=f"WigumHammer: {task[:50]}...",
                     description=task,
                     priority="medium",
-                    metadata={"type": "wiggum", "task_id": task_id},
+                    metadata={"type": "wiggumhammer", "task_id": task_id},
                 )
                 logger.info(f"Created AXN task {task_id} for WigumHammer")
             except Exception as e:
@@ -140,7 +140,7 @@ class WiggumTool(Tool):
 
             # Truncate task to prevent 413 errors
             truncated_task = task[:500] if len(task) > 500 else task
-            
+
             loop = RalphWiggumLoop(
                 task=truncated_task,
                 workspace=self._workspace,
@@ -227,14 +227,16 @@ class WiggumTool(Tool):
                     logger.warning(f"Failed to send Telegram notification: {e}")
 
             # Log final result
-            logger.info("Wiggum background task completed: {}", record.get('status'))
+            logger.info("Wiggum background task completed: {}", record.get("status"))
 
         except ImportError:
             logger.error("wigumhammer module not found")
             # Update AXN as failed
             if self._axn_tool and task_id:
                 try:
-                    await self._axn_tool.execute(action="update", task_id=task_id, status="failed", result="Module not found")
+                    await self._axn_tool.execute(
+                        action="update", task_id=task_id, status="failed", result="Module not found"
+                    )
                 except OSError:
                     pass
         except Exception as e:

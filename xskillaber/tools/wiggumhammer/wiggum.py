@@ -36,10 +36,7 @@ def _aggressive_truncate(messages: list, max_chars: int = MAX_PROMPT_CHARS) -> l
     for msg in limited:
         content = str(msg.get("content", ""))
         if len(content) > MAX_TOOL_OUTPUT:
-            content = (
-                content[:MAX_TOOL_OUTPUT]
-                + f"\n... [truncated {len(content) - MAX_TOOL_OUTPUT} chars]"
-            )
+            content = content[:MAX_TOOL_OUTPUT] + f"\n... [truncated {len(content) - MAX_TOOL_OUTPUT} chars]"
         truncated.append({**msg, "content": content})
 
     return truncated
@@ -74,7 +71,7 @@ class WiggumTool(Tool):
 
     @property
     def name(self) -> str:
-        return "wiggum"
+        return "wiggumhammer"
 
     @property
     def description(self) -> str:
@@ -144,7 +141,7 @@ class WiggumTool(Tool):
                     task=f"WigumHammer: {task[:50]}...",
                     description=task,
                     priority="medium",
-                    metadata={"type": "wiggum", "task_id": task_id},
+                    metadata={"type": "wiggumhammer", "task_id": task_id},
                 )
                 logger.info(f"Created AXN task {task_id} for WigumHammer")
             except Exception as e:
@@ -177,9 +174,7 @@ class WiggumTool(Tool):
                     "tools_used": list(result.tools_used or []),
                     "fixes": list(result.fixes or []),
                     "risk_assessment": (
-                        getattr(
-                            result.risk_assessment, "model_dump", None
-                        )()  # pydantic/dataclass friendly
+                        getattr(result.risk_assessment, "model_dump", None)()  # pydantic/dataclass friendly
                         if hasattr(result.risk_assessment, "model_dump")
                         else getattr(result.risk_assessment, "__dict__", None)
                     ),
@@ -214,24 +209,16 @@ class WiggumTool(Tool):
                         f"[WIGGUM RL] Task: {task}\n"
                         f"Status: {meta.get('status')} | Iterations: {meta.get('iterations')}\n"
                         f"Summary:\n{record.get('content','')}\n"
-                        + (
-                            "\nFixes:\n- " + "\n- ".join(meta.get("fixes", []))
-                            if meta.get("fixes")
-                            else ""
-                        )
+                        + ("\nFixes:\n- " + "\n- ".join(meta.get("fixes", [])) if meta.get("fixes") else "")
                     )
-                    await self._glain_tool.execute(
-                        action="add", text=text, metadata=meta
-                    )
+                    await self._glain_tool.execute(action="add", text=text, metadata=meta)
                 except Exception as e:
                     logger.warning("Failed to add Wiggum result to Glain: {}", e)
 
             # 4. Update AXN task status
             if self._axn_tool and task_id:
                 try:
-                    status = (
-                        "completed" if record.get("status") == "success" else "failed"
-                    )
+                    status = "completed" if record.get("status") == "success" else "failed"
                     await self._axn_tool.execute(
                         action="update",
                         task_id=task_id,

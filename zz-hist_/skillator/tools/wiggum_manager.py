@@ -51,7 +51,7 @@ class WiggumManager:
                 # 1. Create AXN task
                 await self._create_axn_task(task_id, task)
 
-                # 2. Run the wiggum tool with retry logic
+                # 2. Run the wiggumhammer tool with retry logic
                 result = await self._run_with_retry(args)
 
                 # 3. Store to Glain
@@ -75,14 +75,14 @@ class WiggumManager:
                     action="add",
                     task=f"WigumHammer: {task[:50]}",
                     priority="high",
-                    metadata={"task_id": task_id, "type": "wiggum"},
+                    metadata={"task_id": task_id, "type": "wiggumhammer"},
                 )
             except Exception as e:
                 logger.warning("Failed to create AXN task: {}", e)
 
     async def _run_with_retry(self, args: dict, max_retries: int = 3, base_delay: int = 2) -> str:
-        """Run wiggum tool with exponential backoff retry."""
-        wiggum_tool = self.tools.get("wiggum")
+        """Run wiggumhammer tool with exponential backoff retry."""
+        wiggum_tool = self.tools.get("wiggumhammer")
         if not wiggum_tool:
             raise Exception("Wiggum tool not available")
 
@@ -109,7 +109,7 @@ class WiggumManager:
                 await glain_tool.execute(
                     action="add",
                     text=f"WigumHammer Task Result\n\nTask: {task}\nResult: {result}",
-                    metadata={"task_id": task_id, "type": "wiggum", "status": "completed"},
+                    metadata={"task_id": task_id, "type": "wiggumhammer", "status": "completed"},
                 )
             except Exception as e:
                 logger.warning("Failed to store to Glain: {}", e)

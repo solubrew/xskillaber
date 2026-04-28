@@ -156,7 +156,7 @@ class MindOTIntegration:
 
         context = {
             "target": "tool_suitability",
-            "tool": "wiggum",
+            "tool": "wiggumhammer",
             "task": task,
             "criteria": [
                 {

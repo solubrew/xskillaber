@@ -1,7 +1,6 @@
 """MCP server connection management."""
 
 from contextlib import AsyncExitStack
-from typing import TYPE_CHECKING, Any
 
 from xskillaber.tools.registry import ToolRegistry
 
@@ -42,7 +41,7 @@ class MCPConnectionManager:
             return self._mcp_connected
 
         self._mcp_connecting = True
-        from xskillaber.tools.mcp import connect_mcp_servers
+        from xskillaber.mcp.mcp import connect_mcp_servers
 
         try:
             self._mcp_stack = AsyncExitStack()
@@ -52,9 +51,7 @@ class MCPConnectionManager:
             logger.info("MCP servers connected: {}", list(self._mcp_servers.keys()))
             return True
         except Exception as e:
-            logger.error(
-                "Failed to connect MCP servers (will retry next message): {}", e
-            )
+            logger.error("Failed to connect MCP servers (will retry next message): {}", e)
             if self._mcp_stack:
                 try:
                     await self._mcp_stack.aclose()

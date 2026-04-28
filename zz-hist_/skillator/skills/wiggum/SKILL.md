@@ -1,5 +1,5 @@
 ---
-name: wiggum
+name: wiggumhammer
 description: Specialized code development loop that follows a Red-Green-Refactor cycle.
 ---
 

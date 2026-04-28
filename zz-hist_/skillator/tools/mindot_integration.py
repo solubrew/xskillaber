@@ -144,7 +144,7 @@ class MindOTIntegration:
 
         context = {
             "target": "tool_suitability",
-            "tool": "wiggum",
+            "tool": "wiggumhammer",
             "task": task,
             "criteria": [
                 {"name": "is_coding", "weight": 0.6, "description": "Is this a pure coding or bug fix task?"},

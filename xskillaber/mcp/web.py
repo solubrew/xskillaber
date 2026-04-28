@@ -1,5 +1,41 @@
 """Native web search tools using Minimax and Zai APIs."""
 
+# @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@||
+"""
+---
+<(META)>:
+	docid:
+	name:
+	description: >
+	version: 0.0.0.0.0.0
+	authority: filesystem
+	security: seclvl2
+	<(WT)>: -32
+"""
+# -*- coding: utf-8 -*
+# ======================================Standard Library Modules======================================================||
+from os.path import abspath, dirname, join
+import datetime as dt
+
+# ======================================3rd Party Library Modules=====================================================||
+
+# ======================================Solutions Brewer Library Modules==============================================||
+from kahndor import kahndor
+from kahndor.logma import Logma
+
+# ====================================================================================================================||
+here = join(dirname(__file__), "")  # ||
+log = True
+logma = Logma(__name__)
+
+# ====================================================================================================================||
+pxcfg = join(here, "_data_", ".yaml")
+
+
+# ====================================================================================================================||
+
+# @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@||
+
 import json
 from typing import Any
 
@@ -33,7 +69,7 @@ class MinimaxSearchTool(Tool):
         client = httpx.AsyncClient(timeout=30.0)
         try:
             n = min(max(count, 1), 10)
-            
+
             # Use Minimax text completion as a search alternative
             # Since Minimax doesn't have a direct search API, we use it for information retrieval
             response = await client.post(
@@ -47,19 +83,16 @@ class MinimaxSearchTool(Tool):
                     "messages": [
                         {
                             "role": "system",
-                            "content": "You are a web search assistant. Provide helpful, accurate information."
+                            "content": "You are a web search assistant. Provide helpful, accurate information.",
                         },
-                        {
-                            "role": "user",
-                            "content": f"Provide information about: {query}"
-                        }
+                        {"role": "user", "content": f"Provide information about: {query}"},
                     ],
                     "max_tokens": 1000,
                 },
             )
             response.raise_for_status()
             result = response.json()
-            
+
             if "choices" in result and len(result["choices"]) > 0:
                 content = result["choices"][0]["message"]["content"]
                 return f"Results for: {query}\n\n{content}"
@@ -95,7 +128,7 @@ class ZaiSearchTool(Tool):
         client = httpx.AsyncClient(timeout=30.0)
         try:
             n = min(max(count, 1), 10)
-            
+
             # Try Zai web search if available, otherwise use text completion
             try:
                 response = await client.post(
@@ -111,7 +144,7 @@ class ZaiSearchTool(Tool):
                 )
                 response.raise_for_status()
                 result = response.json()
-                
+
                 lines = [f"Results for: {query}\n"]
                 for i, item in enumerate(result.get("results", [])[:n], 1):
                     lines.append(f"{i}. {item.get('title', '')}\n   {item.get('url', '')}")
@@ -128,15 +161,13 @@ class ZaiSearchTool(Tool):
                     },
                     json={
                         "model": "default",
-                        "messages": [
-                            {"role": "user", "content": f"Provide information about: {query}"}
-                        ],
+                        "messages": [{"role": "user", "content": f"Provide information about: {query}"}],
                         "max_tokens": 1000,
                     },
                 )
                 response.raise_for_status()
                 result = response.json()
-                
+
                 if "choices" in result and len(result["choices"]) > 0:
                     content = result["choices"][0]["message"]["content"]
                     return f"Results for: {query}\n\n{content}"
@@ -185,7 +216,7 @@ class ZaiWebFetchTool(Tool):
             )
             response.raise_for_status()
             result = response.json()
-            
+
             return json.dumps(result, indent=2, ensure_ascii=False)
         except Exception as e:
             return f"Error: {e}"

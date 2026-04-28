@@ -51,7 +51,7 @@ class ToolCallParser:
         # 3. Tool name as tag: <write_file ... /> or <write_file ...>...</write_file>
         # This covers common tool names but avoids standard HTML-like tags if possible
         # For simplicity and coverage, we match tags that look like tool names
-        tool_names_re = r"(?:write_file|read_file|exec|list_dir|edit_file|glain|mindot|wiggum|web_search|mcp_\w+)"
+        tool_names_re = r"(?:write_file|read_file|exec|list_dir|edit_file|glain|mindot|wiggumhammer|web_search|mcp_\w+)"
         # Handle tags with content: <tag>content</tag> -> remove everything
         text = re.sub(
             rf"<{tool_names_re}\b[^>]*?>[\s\S]*?</{tool_names_re}>",
@@ -146,7 +146,9 @@ class ToolCallParser:
         # 2. Tool name as tag: <write_file path="..."> or <write_file>...</write_file>
         # We only look for known tool-like patterns to avoid matching random XML/HTML
         # We also support mcp_ prefixed tools
-        tool_names_pattern = r"write_file|read_file|exec|list_dir|edit_file|glain|mindot|wiggum|web_search|mcp_\w+"
+        tool_names_pattern = (
+            r"write_file|read_file|exec|list_dir|edit_file|glain|mindot|wiggumhammer|web_search|mcp_\w+"
+        )
         # Find all tags that look like tool names
         all_tags = re.findall(rf"<({tool_names_pattern})\b", text)
         for tool_name in set(all_tags):
@@ -398,6 +400,8 @@ class ToolCallParser:
             return f'{tc.name}("{val[:40]}…")' if len(val) > 40 else f'{tc.name}("{val}")'
 
         return ", ".join(_fmt(tc) for tc in tool_calls)
+
+
 class RedundancyChecker:
     """
     Checks for redundant tool calls.

@@ -7,19 +7,19 @@ from typing import Any
 from loguru import logger
 
 from xskillaber.tools.taskaxn import AxnTool
-from xskillaber.tools.dalphin import DalphinTool
+from xskillaber.tools.dalphin.dalphin import DalphinTool
 from xskillaber.tools.pycurity.pycurity import PycurityTool
 from xskillaber.cron import CronTool
 from xskillaber.tools.experience import ExperienceTool
 from xskillaber.tools.system.filesystem import EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
-from xskillaber.tools.glain import GlainTool
-from xskillaber.tools.message import MessageTool
+from xskillaber.tools.glain.glain import GlainTool
+from xskillaber.tools.eaglis.message import MessageTool
 from xskillaber.tools.registry import ToolRegistry
 from xskillaber.tools.sandstone_health import SandstoneHealthTool
 from xskillaber.tools.system.shell import ExecTool
 from xskillaber.tools.subagent.spawn import SpawnTool
 from xskillaber.tools.subagent.spawn_zmq import SpawnSubagentTool
-from xskillaber.tools.web import WebFetchTool, WebSearchTool
+from xskillaber.mcp.web import WebFetchTool, WebSearchTool
 from xskillaber.tools.wiggum import WiggumTool
 from xskillaber.tools.wiggum.wiggum_clock import WiggumClockTool
 from xskillaber.extensions.titan.titan import TitanTool
