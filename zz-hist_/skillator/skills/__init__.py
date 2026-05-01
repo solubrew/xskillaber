@@ -12,7 +12,7 @@ import shutil
 from pathlib import Path
 from typing import Optional
 
-from xskillaber.config import ConfigLoader, get_config
+from xskillaber.utils.config import ConfigLoader, get_config
 
 
 class SkillsLoader:

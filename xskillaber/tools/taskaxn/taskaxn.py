@@ -1,9 +1,7 @@
 """Axn task management tool with estimation integration and CLI integration."""
 
-import json
 import subprocess
 import os
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Callable
 from loguru import logger
 
@@ -35,7 +33,7 @@ AXN_AVAILABLE = True
 
 from xskillaber.tools.base import Tool
 from xskillaber.tools.mixins import ToolValidationMixin, ToolSchemaMixin
-from xskillaber.utilities import sanitize_command
+from xskillaber.utils.utilities import sanitize_command
 
 _ACTIONS = """
 Actions

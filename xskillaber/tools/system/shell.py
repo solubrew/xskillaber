@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from xskillaber.tools.base import Tool
-from xskillaber.utilities import sanitize_command
+from xskillaber.utils.utilities import sanitize_command
 
 
 class ExecTool(Tool):
@@ -69,9 +69,7 @@ class ExecTool(Tool):
             "required": ["command"],
         }
 
-    async def execute(
-        self, command: str, working_dir: str | None = None, **kwargs: Any
-    ) -> str:
+    async def execute(self, command: str, working_dir: str | None = None, **kwargs: Any) -> str:
         cwd = working_dir or self.working_dir or os.getcwd()
 
         # Check for self-kill commands before anything else
@@ -102,9 +100,7 @@ class ExecTool(Tool):
             )
 
             try:
-                stdout, stderr = await asyncio.wait_for(
-                    process.communicate(), timeout=self.timeout
-                )
+                stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=self.timeout)
             except asyncio.TimeoutError:
                 process.kill()
                 # Wait for the process to fully terminate so pipes are
@@ -133,10 +129,7 @@ class ExecTool(Tool):
             # Truncate very long output
             max_len = 10000
             if len(result) > max_len:
-                result = (
-                    result[:max_len]
-                    + f"\n... (truncated, {len(result) - max_len} more chars)"
-                )
+                result = result[:max_len] + f"\n... (truncated, {len(result) - max_len} more chars)"
 
             return result
 
@@ -160,9 +153,7 @@ class ExecTool(Tool):
         is_kill_command = False
         if re.search(r"\bpkill\b", cmd_lower) or re.search(r"\bkillall\b", cmd_lower):
             is_kill_command = True
-        elif re.search(r"\bkill\b", cmd_lower) and not re.search(
-            r"%kill|kill_", cmd_lower
-        ):
+        elif re.search(r"\bkill\b", cmd_lower) and not re.search(r"%kill|kill_", cmd_lower):
             # Check if it's a standalone kill command (not part of another word)
             if re.search(r"(?:^|[\s|&;])kill\b", cmd_lower):
                 is_kill_command = True
@@ -197,10 +188,7 @@ class ExecTool(Tool):
                 # If the pattern doesn't contain a PID, it's a process name pattern
                 if not pattern_arg.isdigit():
                     # Check if this pattern could match us
-                    if (
-                        "senbot" in self._my_cmdline.lower()
-                        and pattern_arg.lower() in self._my_cmdline.lower()
-                    ):
+                    if "senbot" in self._my_cmdline.lower() and pattern_arg.lower() in self._my_cmdline.lower():
                         return f"⛔ BLOCKED: Pattern '{pattern_arg}' would match senbot process"
 
         return None
@@ -220,9 +208,7 @@ class ExecTool(Tool):
 
         if self.restrict_to_workspace:
             if "..\\" in cmd or "../" in cmd:
-                return (
-                    "Error: Command blocked by safety guard (path traversal detected)"
-                )
+                return "Error: Command blocked by safety guard (path traversal detected)"
 
             cwd_path = Path(cwd).resolve()
 

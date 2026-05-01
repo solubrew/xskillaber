@@ -24,11 +24,11 @@ from xskillaber.tools.wiggum import WiggumTool
 from xskillaber.tools.wiggum.wiggum_clock import WiggumClockTool
 from xskillaber.extensions.titan.titan import TitanTool
 from xskillaber.extensions.sasquatch.sasquatch import SasquatchTool
-from xskillaber.config.schema import AxnConfig, GlainConfig, MindotConfig, Neo4jConfig, WiggumConfig
+from xskillaber.utils.config import AxnConfig, GlainConfig, MindotConfig, Neo4jConfig, WiggumConfig
 from xskillaber.cron.service import CronService
 from xskillaber.providers.base import LLMProvider
 
-from xskillaber.config.schema import ExecToolConfig
+from xskillaber.utils.config import ExecToolConfig
 
 
 class ToolManager:
@@ -119,7 +119,7 @@ class ToolManager:
 
     def _register_glain_tool(self) -> None:
         """Register Glain knowledge base tool."""
-        from xskillaber.config.schema import GlainConfig
+        from xskillaber.utils.config import GlainConfig
 
         glain_config = self.glain_config or GlainConfig()
         if not glain_config.enabled:

@@ -2,13 +2,14 @@
 """
 ---
 <(META)>:
-        docid:
-        name:
-        description: >
-        version: 0.0.0.0.0.0
-        authority: filesystem
-        security: seclvl2
-        <(WT)>: -32
+    docid:
+    name:
+    description: >
+        policy level control of skill/tool execution
+    version: 0.0.0.0.0.0
+    authority: filesystem
+    security: seclvl2
+    <(WT)>: -32
 """
 
 # -*- coding: utf-8 -*
@@ -29,6 +30,38 @@ logma = Logma(__name__)
 
 # ====================================================================================================================||
 pxcfg = join(here, "_data_", ".yaml")
+
+
+class Policy(object):
+    """"""
+
+    def __init__(self, cfg=None):
+        """"""
+        self.config = kahndor.Instruct(pxcfg).select("").override(cfg)
+
+
+class ExecutionAgentPolicy(Policy):
+    """"""
+
+    def __init__(self, cfg=None):
+        """"""
+        self.config = kahndor.Instruct(pxcfg).select("").override(cfg)
+
+
+class EvaluationAgentPolicy(Policy):
+    """"""
+
+    def __init__(self, cfg=None):
+        """"""
+        self.config = kahndor.Instruct(pxcfg).select("").override(cfg)
+
+
+class PlanningAgentPolicy(Policy):
+    """"""
+
+    def __init__(self, cfg=None):
+        """"""
+        self.config = kahndor.Instruct(pxcfg).select("").override(cfg)
 
 
 # ====================================================================================================================||

@@ -8,7 +8,7 @@ Supports both async and sync tools.
 from typing import Any, Callable, Optional
 
 from xskillaber.tools.base import Tool, FunctionTool
-from xskillaber.config import ConfigLoader, get_config
+from xskillaber.utils.config import ConfigLoader, get_config
 
 
 class ToolRegistry:

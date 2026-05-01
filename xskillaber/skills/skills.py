@@ -48,6 +48,15 @@ def find_skill_folders():
     return skills
 
 
+class SkillStatus(str, Enum):
+    """Skill installation status."""
+
+    INSTALLED = "installed"
+    AVAILABLE = "available"
+    MISSING_DEPS = "missing_deps"
+    ERROR = "error"
+
+
 class Skill(object):
     """"""
 
@@ -71,6 +80,25 @@ class Skill(object):
         script = next(txtonql.Doc(join(self.path, self.skill_name, "SKILL.py")).read()).dikt["text"]
         self.script = script
         return script
+
+
+class Skill(BaseModel):
+    """Skill model for skillator system."""
+
+    id: str = Field(default_factory=lambda: str(uuid4()))
+    name: str
+    version: str
+    description: Optional[str] = None
+    status: SkillStatus = SkillStatus.AVAILABLE
+    location: str  # Path to skill directory
+    dependencies: List[str] = Field(default_factory=list)
+    tools: List[str] = Field(default_factory=list)  # Tool names provided by skill
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=datetime.utcnow)
+
+    class Config:
+        json_encoders = {datetime: lambda v: v.isoformat()}
 
 
 # ====================================================================================================================||
