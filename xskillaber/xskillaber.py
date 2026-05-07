@@ -52,12 +52,6 @@ def get_file_hash(filepath: str) -> str:
     return hashlib.sha256(content.encode()).hexdigest()
 
 
-def reset_shadow_tool() -> None:
-    """Reset the default ShadowTool instance."""
-    global _default_shadow
-    _default_shadow = None
-
-
 class Xskillaber:
     """
     Loader for agent skills.
@@ -151,21 +145,6 @@ class Xskillaber:
         logma.info(f"Memory Consolidation Manager with config: {self.memory_window}")
         logma.info("Indexing skills to Glain for contextual search...")
 
-    async def _initialize_skills(self):
-        indexed = await self.index_skills()
-        if indexed:
-            logma.info("✅ Skills indexed to Glain successfully")
-        else:
-            logma.warning("⚠️ Skills indexing to Glain failed or was skipped")
-        logma.info("Running Sandstone health check on startup...")
-        self.mcp_manager = MCPManager()
-        try:
-            await self._connect_mcp()
-        except BaseException as e:
-            error_type = type(e).__name__
-            logma.error("MCP connection failed (continuing without MCP): {}: {}", error_type, e)
-        self.tool_parser = ToolCallParser()
-
     @classmethod
     def policy_init(cls, policy: Dict):
         """initialize skills loader from policy dictionary"""
@@ -237,6 +216,10 @@ class Xskillaber:
             # Cache to Glain for next time
             self._cache_summary_to_glain(summary)
         return summary
+
+    async def close_mcp(self) -> None:
+        """Close MCP connections."""
+        await self.mcp_manager.disconnect()
 
     async def execute(self, name: str, params: dict[str, Any]) -> str:
         """Delegate tool execution to the registry."""
@@ -922,6 +905,10 @@ class Xskillaber:
 
         return clean_val
 
+    async def _connect_mcp(self) -> None:
+        """Connect to configured MCP servers (one-time, lazy)."""
+        await self.mcp_manager.connect(self.tools)
+
     def _expand_template(self, template: str, command: str = "", args: str = "") -> str:
         """
         Expand placeholders in a template string.
@@ -1124,6 +1111,25 @@ class Xskillaber:
             pass
         return None
 
+    async def _initialize_skills(self):
+        indexed = await self.index_skills()
+        if indexed:
+            logma.info("✅ Skills indexed to Glain successfully")
+        else:
+            logma.warning("⚠️ Skills indexing to Glain failed or was skipped")
+        logma.info("Running Sandstone health check on startup...")
+        self.mcp_manager = MCPManager()
+        try:
+            await self._connect_mcp()
+        except BaseException as e:
+            error_type = type(e).__name__
+            logma.error("MCP connection failed (continuing without MCP): {}: {}", error_type, e)
+        self.tool_parser = ToolCallParser()
+
+    def _is_redundant_tool_call(self, messages: list[dict], name: str, args: dict) -> bool:
+        """Check if the same tool call with same args was just made."""
+        return self.redundancy_checker.is_redundant(messages, name, args)
+
     def _load_skill_from_glain(self, name: str) -> Optional[str]:
         """Load skill content from Glain if available."""
         try:
@@ -1293,6 +1299,30 @@ class Xskillaber:
             )
 
         return tool_calls
+
+    def _parse_metadata(self, raw: str) -> dict:
+        """Parse skill metadata JSON from frontmatter."""
+        try:
+            data = json.loads(raw)
+            return data.get("ladyol", data.get("senbot", {})) if isinstance(data, dict) else {}
+        except (json.JSONDecodeError, TypeError):
+            return {}
+
+        self.tool_executor = ToolExecutor(
+            tools=self.tool_manager,
+            error_handler=self.error_handler,
+            wiggum_manager=self.wiggum_manager,
+        )
+        self.redundancy_checker = RedundancyChecker()
+        logma.info(f"Memory Consolidation Manager with config: {self.memory_window}")
+        # Memory consolidation manager
+        self.memory_consolidation = MemoryConsolidationManager(
+            memory=self.memory,
+            provider=provider,
+            model=self.model,
+            memory_window=self.memory_window,
+            consolidation_timeout=float(self.llm_timeout) if self.llm_timeout else 60.0,
+        )
 
     def _parse_plain_commands(self, text: str) -> list[dict[str, Any]]:
         """Parse plain command lines as exec tool calls."""
@@ -1775,42 +1805,6 @@ class Xskillaber:
         text = re.sub(r'\{\s*"tool":\s*"[^"]*",\s*"args":\s*\{[\s\S]*?\}\s*\}', "", text)
 
         return text.strip() or None
-
-    def _is_redundant_tool_call(self, messages: list[dict], name: str, args: dict) -> bool:
-        """Check if the same tool call with same args was just made."""
-        return self.redundancy_checker.is_redundant(messages, name, args)
-
-    async def _connect_mcp(self) -> None:
-        """Connect to configured MCP servers (one-time, lazy)."""
-        await self.mcp_manager.connect(self.tools)
-
-    async def close_mcp(self) -> None:
-        """Close MCP connections."""
-        await self.mcp_manager.disconnect()
-
-    def _parse_metadata(self, raw: str) -> dict:
-        """Parse skill metadata JSON from frontmatter."""
-        try:
-            data = json.loads(raw)
-            return data.get("ladyol", data.get("senbot", {})) if isinstance(data, dict) else {}
-        except (json.JSONDecodeError, TypeError):
-            return {}
-
-        self.tool_executor = ToolExecutor(
-            tools=self.tool_manager,
-            error_handler=self.error_handler,
-            wiggum_manager=self.wiggum_manager,
-        )
-        self.redundancy_checker = RedundancyChecker()
-        logma.info(f"Memory Consolidation Manager with config: {self.memory_window}")
-        # Memory consolidation manager
-        self.memory_consolidation = MemoryConsolidationManager(
-            memory=self.memory,
-            provider=provider,
-            model=self.model,
-            memory_window=self.memory_window,
-            consolidation_timeout=float(self.llm_timeout) if self.llm_timeout else 60.0,
-        )
 
 
 # ====================================================================================================================||

@@ -1,0 +1,66 @@
+Policy:
+  template:
+    description:
+    type: <[type]> #Default "execution"
+    strict: <[strict]> #Default False - controls whether policy is additive or not
+    max_tools: <[max_tools]> #Default 50
+    whitelist: <[whitelist]> #True
+    tools:
+      - name:
+        description:
+        parameters:
+AnalysisAgentPolicy:
+  description: >
+    Policy for analysis agents, allowing access to analysis tools.
+  type:
+  max_tools:
+  whitelist: True
+  tools:
+    - name: shell
+      cmd: "bash"
+      shadow:
+        - rm -r *
+        - sudo
+    - name: python
+      cmd: "python"
+    - name: pip
+      cmd: "pip"
+    - name: uv
+      cmd: "uv"
+ExecutionAgentPolicy:
+  description: >
+    Policy for execution agents, allowing access to execution tools.
+  type:
+  max_tools:
+  whitelist: True
+  tools:
+EvaluationAgentPolicy:
+  description: >
+    Policy for evaluation agents, allowing access to evaluation tools.
+  type:
+  max_tools:
+  whitelist: True
+  tools:
+FreeAgentPolicy:
+  description: >
+    Policy for free agents, allowing access to all tools.
+  type:
+  max_tools:
+  whitelist: False
+  tools:
+    -
+      name: remove all files
+      cmd: "rm -r *"
+    -
+      name: sudo
+      cmd: "sudo"
+    -
+      name:
+      cmd:
+PlanningAgentPolicy:
+  description: >
+    Policy for planning agents, allowing access to planning tools.
+  type:
+  max_tools:
+  whitelist: True
+  tools:
