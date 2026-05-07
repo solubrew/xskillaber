@@ -21,17 +21,20 @@ import os
 import re
 import shutil
 from pathlib import Path
-from typing import Optional, Dict
+from typing import Optional, Dict, Any, Union, TYPE_CHECKING, List, Tuple, Callable, AsyncGenerator, AsyncIterable
 from os.path import abspath, dirname, join
 import datetime as dt
+import asyncio
 
 # ======================================3rd Party Library Modules=====================================================||
 
 # ======================================Solutions Brewer Library Modules==============================================||
 from kahndor import kahndor
 from kahndor.logma import Logma
-from ladyol.utils.schema import GlainConfig
-from glain import ContextEngine
+from glain.glain import ContextEngine
+from xskillaber.utils.schema import ShadowRule, ToolCallRequest, ToolResult, ShadowResult
+from xskillaber.tools.tools import ToolCallParser, RedundancyChecker, ToolExecutor
+from xskillaber.mcp.mcp import MCPManager
 
 # ====================================================================================================================||
 here = join(dirname(__file__), "")  # ||
@@ -39,7 +42,7 @@ log = True
 logma = Logma(__name__)
 
 # ====================================================================================================================||
-pxcfg = join(here, "_data_", ".yaml")
+pxcfg = join(here, "_data_", "xskillaber.yaml")
 
 
 def get_file_hash(filepath: str) -> str:
@@ -49,7 +52,13 @@ def get_file_hash(filepath: str) -> str:
     return hashlib.sha256(content.encode()).hexdigest()
 
 
-class SkillsLoader:
+def reset_shadow_tool() -> None:
+    """Reset the default ShadowTool instance."""
+    global _default_shadow
+    _default_shadow = None
+
+
+class Xskillaber:
     """
     Loader for agent skills.
 
@@ -60,9 +69,72 @@ class SkillsLoader:
     1. On startup: Index all skills to Glain (with content hash tracking)
     2. On query: Check Glain first for relevant skills
     3. Cache skill summary in Glain for faster retrieval
+
+        Intercepts tool calls and applies configured replacements.
+
+    Dual-mode support:
+    - If config dict provided: Use that (senbot integration)
+    - Otherwise: Load from ~/.local/share/xskillaber/shadow-config.yaml (standalone)
+
+    Shadow modes:
+    - blackshadow (default): Blacklisting - allow all, block specified
+    - whiteshadow: Whitelisting - block all, allow specified
+
+    Matches commands against patterns and returns replacement commands,
+    blocks, or allows pass-through.
+
     """
 
-    def __init__(self, workspace: Path, builtin_skills_dir: Optional[Path] = None, memory_manager=None):
+    # Standalone xskillaber config location
+    STANDALONE_CONFIG_PATH = "~/.local/share/xskillaber/shadow-config.yaml"
+    STANDALONE_AGENT_NAME = "xskillaber"
+    # Shadow modes
+    MODE_BLACKSHADOW = "blackshadow"  # Default - allow by default, block specified
+    MODE_WHITESHADOW = "whiteshadow"  # Block by default, allow specified
+    # Tools that should NOT be parallelized (have side effects or dependencies)
+    SERIAL_TOOLS = {
+        "spawn",  # Spawns sub-agent
+        "message",  # Sends message to user
+        "edit_file",  # File modifications
+        "write_file",  # File modifications
+        "delete_file",  # File modifications
+        "bash",  # Terminal commands often have side effects
+    }
+    # Patterns for plain command detection
+    COMMAND_PATTERNS = [
+        r"^(cd|ls|grep|find|cat|head|tail|rm|mkdir|cp|mv|touch|chmod|chown)\s+.*$",
+        r"^git\s+(pull|push|commit|add|status|log|diff|checkout|branch).*$",
+        r"^python\s+.*\.py.*$",
+        r"^pip\s+.*$",
+        r"^curl\s+.*$",
+        r"^wget\s+.*$",
+        r"^docker\s+.*$",
+        r"^podman\s+.*$",
+        r"^systemctl\s+.*$",
+        r"^senbot\s+.*$",
+        r"^glain\s+.*$",
+        # TODO: add more patterns for other tools how to make this dynamic but still safe?
+    ]
+
+    def __init__(
+        self,
+        workspace: Path,
+        builtin_skills_dir: Optional[Path] = None,
+        memory_manager=None,
+        cfg: Optional[dict] = None,
+    ):
+        """
+                Initialize ShadowTool.
+
+        Args:
+            config: Optional dict with shadow rules (senbot integration).
+                    If provided, this takes priority over file-based config.
+            config_path: Path to shadow rules YAML config (standalone mode).
+                        Defaults to ~/.local/share/xskillaber/shadow-config.yaml
+            mode: Shadow mode - "blackshadow" (default) or "whiteshadow"
+
+        """
+        self.config = kahndor.Instruct(pxcfg).select("Xskillaber").override(cfg)
         self.workspace = workspace
         self.workspace_skills = workspace / "skills"
         self.builtin_skills = builtin_skills_dir
@@ -72,9 +144,30 @@ class SkillsLoader:
         self._cache_summary: Optional[str] = None
         self._skills_indexed = False
         self._glain_indexed_hashes: dict[str, str] = {}  # Track what's indexed
+        self._agent_name: Optional[str] = None
+        self._mode = "BLACKSHADOW"
+        self.tool_executor = ToolExecutor(tools=self.tool_manager, error_handler=self.error_handler)
+        self.redundancy_checker = RedundancyChecker()
+        logma.info(f"Memory Consolidation Manager with config: {self.memory_window}")
+        logma.info("Indexing skills to Glain for contextual search...")
+
+    async def _initialize_skills(self):
+        indexed = await self.index_skills()
+        if indexed:
+            logma.info("✅ Skills indexed to Glain successfully")
+        else:
+            logma.warning("⚠️ Skills indexing to Glain failed or was skipped")
+        logma.info("Running Sandstone health check on startup...")
+        self.mcp_manager = MCPManager()
+        try:
+            await self._connect_mcp()
+        except BaseException as e:
+            error_type = type(e).__name__
+            logma.error("MCP connection failed (continuing without MCP): {}: {}", error_type, e)
+        self.tool_parser = ToolCallParser()
 
     @classmethod
-    def load_policy(cls, policy: Dict):
+    def policy_init(cls, policy: Dict):
         """initialize skills loader from policy dictionary"""
         return cls(
             workspace=Path(policy["workspace"]),
@@ -145,136 +238,108 @@ class SkillsLoader:
             self._cache_summary_to_glain(summary)
         return summary
 
-    def list_skills(self, filter_unavailable: bool = True) -> list[dict[str, str]]:
+    async def execute(self, name: str, params: dict[str, Any]) -> str:
+        """Delegate tool execution to the registry."""
+        return await self.registry.execute(name, params)
+
+    async def execute_all(
+        self,
+        tool_calls: list[ToolCallRequest],
+        context: dict[str, Any] | None = None,
+    ) -> list[ToolResult]:
         """
-        List all available skills.
+        Execute multiple tool calls, parallelizing when possible.
 
         Args:
-            filter_unavailable: If True, filter out skills with unmet requirements.
+            tool_calls: List of tool calls to execute
+            context: Optional context for execution (channel, chat_id, etc)
 
         Returns:
-            List of skill info dicts with 'name', 'path', 'source'.
+            List of results in the same order as input
         """
-        if self._cache_skills is None:
-            skills = []
+        if not tool_calls:
+            return []
 
-            # Workspace skills (highest priority)
-            if self.workspace_skills.exists():
-                for skill_dir in self.workspace_skills.iterdir():
-                    if skill_dir.is_dir():
-                        skill_file = skill_dir / "SKILL.md"
-                        if skill_file.exists():
-                            skills.append(
-                                {
-                                    "name": skill_dir.name,
-                                    "path": str(skill_file),
-                                    "source": "workspace",
-                                }
-                            )
+        # Single tool - just execute it
+        if len(tool_calls) == 1:
+            result = await self._execute_one(tool_calls[0], context=context)
+            return [result]
 
-            # Built-in skills
-            if self.builtin_skills and self.builtin_skills.exists():
-                for skill_dir in self.builtin_skills.iterdir():
-                    if skill_dir.is_dir():
-                        skill_file = skill_dir / "SKILL.md"
-                        if skill_file.exists() and not any(s["name"] == skill_dir.name for s in skills):
-                            skills.append(
-                                {
-                                    "name": skill_dir.name,
-                                    "path": str(skill_file),
-                                    "source": "builtin",
-                                }
-                            )
-            self._cache_skills = skills
+        # Categorize tools into serial and parallel groups
+        serial_calls = []
+        parallel_calls = []
 
-        skills = self._cache_skills
+        for tc in tool_calls:
+            if tc.name in self.SERIAL_TOOLS:
+                serial_calls.append(tc)
+            else:
+                parallel_calls.append(tc)
 
-        # Filter by requirements
-        if filter_unavailable:
-            return [s for s in skills if self._check_requirements(self._get_skill_meta(s["name"]))]
-        return skills
+        results: list[ToolResult] = []
 
-    def load_skill(self, name: str) -> Optional[str]:
+        # Execute parallel tools first
+        if parallel_calls:
+            parallel_results = await self._execute_parallel(parallel_calls, context=context)
+            results.extend(parallel_results)
+
+        # Execute serial tools sequentially
+        for tc in serial_calls:
+            result = await self._execute_one(tc, context=context)
+            results.append(result)
+
+        return results
+
+    @staticmethod
+    def format_hint(tool_calls: list) -> str:
+        """Format tool calls as concise hint, e.g. 'web_search("query")'."""
+
+        def _fmt(tc):
+            val = None
+            # Extract arguments as a dictionary-like object if possible
+            args = tc.arguments
+            if isinstance(args, str):
+                try:
+                    # If it's a JSON string representing a dict, parse it
+                    if args.strip().startswith("{"):
+                        parsed = json.loads(args)
+                        if isinstance(parsed, dict):
+                            args = parsed
+                except Exception as e:
+                    logma.debug(f"Error parsing JSON string: {e}")
+            if isinstance(args, dict) and args:
+                val = next(iter(args.values()), None)
+            elif isinstance(args, str):
+                val = args
+            elif isinstance(args, list) and args:
+                val = str(args[0])
+            if not isinstance(val, str):
+                return tc.name
+            return f'{tc.name}("{val[:40]}…")' if len(val) > 40 else f'{tc.name}("{val}")'
+
+        return ", ".join(_fmt(tc) for tc in tool_calls)
+
+    def format_result(self, result: ToolResult) -> str:
+        """Format a tool result for the LLM."""
+        if result.success:
+            return result.content or "Tool completed successfully."
+        else:
+            retry_hint = " (will retry)" if result.retry else ""
+            return f"Error: {result.error}{retry_hint}"
+
+    def get_agent_name(self) -> str:
         """
-        Load a skill by name.
-
-        Production: Check Glain first, fall back to filesystem.
-
-        Args:
-            name: Skill name (directory name).
+        Get the current agent name.
 
         Returns:
-            Skill content or None if not found.
+            Agent name string.
         """
-        # Try Glain first (production path)
-        glain_content = self._load_skill_from_glain(name)
-        if glain_content:
-            return glain_content
+        if self._agent_name:
+            return self._agent_name
 
-        # Fallback to filesystem
-        # Check workspace first
-        workspace_skill = self.workspace_skills / name / "SKILL.md"
-        if workspace_skill.exists():
-            return workspace_skill.read_text(encoding="utf-8")
+        if self._config_provided:
+            return "morg"  # Default for senbot
 
-        # Check built-in
-        if self.builtin_skills:
-            builtin_skill = self.builtin_skills / name / "SKILL.md"
-            if builtin_skill.exists():
-                return builtin_skill.read_text(encoding="utf-8")
-
-        return None
-
-    def load_skills_for_context(self, skill_names: list[str]) -> str:
-        """
-        Load specific skills for inclusion in agent context.
-        Args:
-            skill_names: List of skill names to load.
-        Returns:
-            Formatted skills content.
-        """
-        parts = []
-        for name in skill_names:
-            content = self.load_skill(name)
-            if content:
-                content = self._strip_frontmatter(content)
-                parts.append(f"### Skill: {name}\n\n{content}")
-        return "\n\n---\n\n".join(parts) if parts else ""
-
-    def _cache_summary_to_glain(self, summary: str) -> None:
-        """Cache skills summary to Glain."""
-        try:
-            from glain import ContextEngine
-
-            if not self.glain_config or not self.glain_config.enabled:
-                return
-
-            glain_db_path = self.glain_config.db_path or (self.workspace.parent / "glain.db")
-            glain = ContextEngine(db_path=str(glain_db_path))
-
-            glain.add_context(
-                text=summary,
-                metadata={"type": "skills_summary"},
-            )
-        except Exception:
-            pass
-
-    def _check_requirements(self, skill_meta: dict) -> bool:
-        """Check if skill requirements are met (bins, env vars)."""
-        requires = skill_meta.get("requires", {})
-        for b in requires.get("bins", []):
-            if not shutil.which(b):
-                return False
-        for env in requires.get("env", []):
-            if not os.environ.get(env):
-                return False
-        return True
-
-    def _clear_cache(self):
-        """Clear the skills cache."""
-        self._cache_skills = None
-        self._cache_metadata = {}
-        self._cache_summary = None
+        return self.STANDALONE_AGENT_NAME
 
     def get_always_skills(self) -> list[str]:
         """Get skills marked as always=true that meet requirements."""
@@ -285,6 +350,15 @@ class SkillsLoader:
             if skill_meta.get("always") or meta.get("always"):
                 result.append(s["name"])
         return result
+
+    def get_mode(self) -> str:
+        """
+        Get the current shadow mode.
+
+        Returns:
+            "blackshadow" or "whiteshadow"
+        """
+        return self._mode
 
     def get_skill_metadata(self, name: str) -> Optional[dict]:
         """
@@ -298,11 +372,9 @@ class SkillsLoader:
         """
         if name in self._cache_metadata:
             return self._cache_metadata[name]
-
         content = self.load_skill(name)
         if not content:
             return None
-
         metadata = {}
         if content.startswith("---"):
             match = re.match(r"^---\n(.*?)\n---", content, re.DOTALL)
@@ -312,11 +384,10 @@ class SkillsLoader:
                     if ":" in line:
                         key, value = line.split(":", 1)
                         metadata[key.strip()] = value.strip().strip("\"'")
-
         self._cache_metadata[name] = metadata
         return metadata
 
-    async def index_skills_to_glain(self) -> bool:
+    async def index_skills(self) -> bool:
         """
         Index skills into Glain for similarity search.
 
@@ -369,14 +440,7 @@ class SkillsLoader:
             always = skill_meta.get("always", False)
 
             # Create skill document for Glain
-            skill_doc = f"""Skill: {name}
-Description: {description}
-Capabilities: {', '.join(capabilities) if capabilities else 'General capabilities'}
-Category: {category}
-Source: {source}
-Always Active: {always}
-
-{content}"""
+            skill_doc = self.config.get("skill_doc_template", "")
 
             # Add to Glain with metadata
             glain.add_context(
@@ -397,380 +461,170 @@ Always Active: {always}
             # Update hash tracker
             self._glain_indexed_hashes[name] = current_hash
             indexed_count += 1
-            logger.debug(f"Indexed skill '{name}' to Glain")
+            logma.debug(f"Indexed skill '{name}' to Glain")
 
         self._skills_indexed = True
         logma.info(f"Indexed {indexed_count} new skills to Glain, skipped {skipped_count} unchanged")
         return True
 
-    async def query_relevant_skills(
-        self,
-        query_context: str,
-        top_k: int = 5,
-        use_hybrid: bool = True,
-    ) -> list[str]:
+    def is_redundant(self, messages: list[dict], tool_name: str, tool_args: dict[str, Any]) -> bool:
         """
-        Query Glain for relevant skills based on context.
+        Check if the same tool call with same args was just made.
 
         Args:
-            query_context: The query text to search for relevant skills.
-            top_k: Maximum number of skills to return.
-            use_hybrid: Whether to use hybrid search.
+            messages: Conversation history
+            tool_name: Name of the tool being called
+            tool_args: Arguments to the tool
 
         Returns:
-            List of skill names ranked by relevance.
+            True if the call is redundant
         """
-        try:
-            from glain import ContextEngine
+        count = 0
+        for msg in reversed(messages):
+            if msg["role"] == "user":
+                break
+            if msg["role"] == "assistant" and msg.get("tool_calls"):
+                for tc in msg["tool_calls"]:
+                    func = tc.get("function", {})
+                    if func.get("name") == tool_name:
+                        try:
+                            # Handle both dict and string arguments
+                            raw_args = func.get("arguments", "{}")
+                            if isinstance(raw_args, str):
+                                prev_args = json.loads(raw_args)
+                            else:
+                                prev_args = raw_args
 
-            if not self.glain_config or not self.glain_config.enabled:
-                raise ImportError("Glain not enabled")
+                            if prev_args == tool_args:
+                                count += 1
+                        except (json.JSONDecodeError, TypeError):
+                            pass
+            if count >= self.max_repeats:
+                logma.debug(f"Detected redundant tool call: {tool_name} with args {tool_args}")
+                return True
+        return False
 
-            # Initialize Glain
-            glain_db_path = self.glain_config.db_path or (self.workspace.parent / "glain.db")
-            glain = ContextEngine(db_path=str(glain_db_path))
+    def list_skills(self, filter_unavailable: bool = True) -> list[dict[str, str]]:
+        """
+        List all available skills.
 
-            # Query Glain for skills
-            results = glain.query(
-                query_text=query_context,
-                metadata_filter={"type": "skill"},
-                use_hybrid=use_hybrid,
-                use_overlay=False,
-            )
+        Args:
+            filter_unavailable: If True, filter out skills with unmet requirements.
 
-            # Extract skill names from results
-            relevant_skills = []
-            for result in results:
-                skill_name = result.get("metadata", {}).get("name")
-                if skill_name and skill_name not in relevant_skills:
-                    relevant_skills.append(skill_name)
-                    if len(relevant_skills) >= top_k:
-                        break
+        Returns:
+            List of skill info dicts with 'name', 'path', 'source'.
+        """
+        if self._cache_skills is None:
+            skills = []
+            # Workspace skills (highest priority)
+            if self.workspace_skills.exists():
+                for skill_dir in self.workspace_skills.iterdir():
+                    if skill_dir.is_dir():
+                        skill_file = skill_dir / "SKILL.md"
+                        if skill_file.exists():
+                            skills.append(
+                                {
+                                    "name": skill_dir.name,
+                                    "path": str(skill_file),
+                                    "source": "workspace",
+                                }
+                            )
+            # Built-in skills
+            if self.builtin_skills and self.builtin_skills.exists():
+                for skill_dir in self.builtin_skills.iterdir():
+                    if skill_dir.is_dir():
+                        skill_file = skill_dir / "SKILL.md"
+                        if skill_file.exists() and not any(s["name"] == skill_dir.name for s in skills):
+                            skills.append(
+                                {
+                                    "name": skill_dir.name,
+                                    "path": str(skill_file),
+                                    "source": "builtin",
+                                }
+                            )
+            self._cache_skills = skills
+        skills = self._cache_skills
+        # Filter by requirements
+        if filter_unavailable:
+            return [s for s in skills if self._check_requirements(self._get_skill_meta(s["name"]))]
+        return skills
 
-            logger.debug(f"Found {len(relevant_skills)} relevant skills for query: {query_context[:50]}...")
-            return relevant_skills
+    def load_skill(self, name: str) -> Optional[str]:
+        """
+        Load a skill by name.
 
-        except ImportError:
-            logger.warning("Glain not available, falling back to always skills")
-            return self.get_always_skills()
-        except Exception as e:
-            logger.error(f"Failed to query skills from Glain: {e}")
-            return self.get_always_skills()
+        Production: Check Glain first, fall back to filesystem.
 
-    def _get_skill_meta(self, name: str) -> dict:
-        """Get metadata for a skill (cached in frontmatter)."""
-        meta = self.get_skill_metadata(name) or {}
-        return self._parse_metadata(meta.get("metadata", ""))
+        Args:
+            name: Skill name (directory name).
 
-    def _get_missing_requirements(self, skill_meta: dict) -> str:
-        """Get a description of missing requirements."""
-        missing = []
-        requires = skill_meta.get("requires", {})
-        for b in requires.get("bins", []):
-            if not shutil.which(b):
-                missing.append(f"CLI: {b}")
-        for env in requires.get("env", []):
-            if not os.environ.get(env):
-                missing.append(f"ENV: {env}")
-        return ", ".join(missing)
+        Returns:
+            Skill content or None if not found.
+        """
+        # Try Glain first (production path)
+        glain_content = self._load_skill_from_glain(name)
+        if glain_content:
+            return glain_content
 
-    def _get_skill_description(self, name: str) -> str:
-        """Get the description of a skill from its frontmatter."""
-        meta = self.get_skill_metadata(name)
-        if meta and meta.get("description"):
-            return meta["description"]
-        return name  # Fallback to skill name
+        # Fallback to filesystem
+        # Check workspace first
+        workspace_skill = self.workspace_skills / name / "SKILL.md"
+        if workspace_skill.exists():
+            return workspace_skill.read_text(encoding="utf-8")
 
-    def _load_skill_from_glain(self, name: str) -> Optional[str]:
-        """Load skill content from Glain if available."""
-        try:
-            from glain import ContextEngine
+        # Check built-in
+        if self.builtin_skills:
+            builtin_skill = self.builtin_skills / name / "SKILL.md"
+            if builtin_skill.exists():
+                return builtin_skill.read_text(encoding="utf-8")
 
-            if not self.glain_config or not self.glain_config.enabled:
-                return None
-
-            glain_db_path = self.glain_config.db_path or (self.workspace.parent / "glain.db")
-            glain = ContextEngine(db_path=str(glain_db_path))
-
-            results = glain.query(
-                query_text=f"skill {name}",
-                metadata_filter={"type": "skill", "name": name},
-                use_hybrid=False,  # Exact match
-                use_overlay=False,
-            )
-
-            if results:
-                # Extract full content from Glain
-                for r in results:
-                    if r.get("metadata", {}).get("name") == name:
-                        return r.get("text", "")
-        except Exception:
-            pass
         return None
 
-    def _get_summary_from_glain(self) -> Optional[str]:
-        """Get cached skills summary from Glain."""
-        try:
-            from glain import ContextEngine
-
-            if not self.glain_config or not self.glain_config.enabled:
-                return None
-
-            glain_db_path = self.glain_config.db_path or (self.workspace.parent / "glain.db")
-            glain = ContextEngine(db_path=str(glain_db_path))
-
-            results = glain.query(
-                query_text="skills summary",
-                metadata_filter={"type": "skills_summary"},
-                use_hybrid=False,
-                use_overlay=False,
-            )
-
-            if results:
-                return results[0].get("text", "")
-        except Exception:
-            pass
-        return None
-
-    def _strip_frontmatter(self, content: str) -> str:
-        """Remove YAML frontmatter from markdown content."""
-        if content.startswith("---"):
-            match = re.match(r"^---\n.*?\n---\n", content, re.DOTALL)
-            if match:
-                return content[match.end() :].strip()
-        return content
-
-    def _parse_metadata(self, raw: str) -> dict:
-        """Parse skill metadata JSON from frontmatter."""
-        try:
-            data = json.loads(raw)
-            return data.get("ladyol", data.get("senbot", {})) if isinstance(data, dict) else {}
-        except (json.JSONDecodeError, TypeError):
-            return {}
-
-
-class ShadowTool:
-    """
-    Intercepts tool calls and applies configured replacements.
-
-    Dual-mode support:
-    - If config dict provided: Use that (senbot integration)
-    - Otherwise: Load from ~/.local/share/xskillaber/shadow-config.yaml (standalone)
-
-    Shadow modes:
-    - blackshadow (default): Blacklisting - allow all, block specified
-    - whiteshadow: Whitelisting - block all, allow specified
-
-    Matches commands against patterns and returns replacement commands,
-    blocks, or allows pass-through.
-    """
-
-    # Standalone xskillaber config location
-    STANDALONE_CONFIG_PATH = "~/.local/share/xskillaber/shadow-config.yaml"
-    STANDALONE_AGENT_NAME = "xskillaber"
-    # Shadow modes
-    MODE_BLACKSHADOW = "blackshadow"  # Default - allow by default, block specified
-    MODE_WHITESHADOW = "whiteshadow"  # Block by default, allow specified
-
-    def __init__(self, config: Optional[dict] = None, config_path: Optional[str] = None, mode: str = MODE_BLACKSHADOW):
+    def load_skills_for_context(self, skill_names: list[str]) -> str:
         """
-        Initialize ShadowTool.
-
+        Load specific skills for inclusion in agent context.
         Args:
-            config: Optional dict with shadow rules (senbot integration).
-                    If provided, this takes priority over file-based config.
-            config_path: Path to shadow rules YAML config (standalone mode).
-                        Defaults to ~/.local/share/xskillaber/shadow-config.yaml
-            mode: Shadow mode - "blackshadow" (default) or "whiteshadow"
-        """
-        self._config_provided = config is not None
-        self._agent_name: Optional[str] = None
-        self._mode = mode
-
-        if config is not None:
-            # Mode 1: Config passed from senbot (higher priority)
-            self._mode = config.get("mode", mode)
-            self._rules = self._parse_rules(config.get("shadow", {}))
-            self._agent_name = config.get("agent", "morg")
-            logma.info(f"ShadowTool initialized with senbot config, mode: {self._mode}")
-        else:
-            # Mode 2: Standalone - load from file
-            self._config_path = config_path or os.path.expanduser(self.STANDALONE_CONFIG_PATH)
-            self._rules = {}
-            self._load_standalone_config()
-            logma.info(f"ShadowTool initialized in standalone mode: {self._config_path}")
-
-    def _parse_rules(self, shadows: dict) -> dict[str, list[ShadowRule]]:
-        """Parse shadow rules from dict configuration."""
-        rules = {}
-
-        # Reserved keys that are not tool rules
-        RESERVED_KEYS = {"mode", "agent", "enabled"}
-
-        if not isinstance(shadows, dict):
-            logma.warning(f"Shadow rules should be a dict, got {type(shadows).__name__}")
-            return rules
-
-        for tool_name, rule_list in shadows.items():
-            # Skip reserved keys - they're config, not tool rules
-            if tool_name in RESERVED_KEYS:
-                continue
-
-            rules[tool_name] = []
-
-            # Type check: ensure rule_list is a list
-            if not isinstance(rule_list, list):
-                logma.warning(
-                    f"Shadow rules for '{tool_name}' should be a list, got {type(rule_list).__name__}: {rule_list}"
-                )
-                continue
-
-            for rule_data in rule_list:
-                # Type check: ensure rule_data is a dict
-                if not isinstance(rule_data, dict):
-                    logma.warning(
-                        f"Rule data for '{tool_name}' should be a dict, got {type(rule_data).__name__}: {rule_data}"
-                    )
-                    continue
-
-                rule = ShadowRule(
-                    name=rule_data.get("name", "unnamed"),
-                    match=rule_data.get("match", ""),
-                    action=rule_data.get("action", "execute"),
-                    replace=rule_data.get("replace", ""),
-                    message=rule_data.get("message", ""),
-                    post_command=rule_data.get("post_command", ""),
-                    enabled=rule_data.get("enabled", True),
-                )
-                if rule.enabled and rule.match:
-                    rules[tool_name].append(rule)
-        return rules
-
-    def _load_standalone_config(self) -> None:
-        """Load shadow config from standalone location."""
-        if not os.path.exists(self._config_path):
-            logma.debug(f"No standalone shadow config at {self._config_path}")
-            self._rules = {}
-            self._agent_name = self.STANDALONE_AGENT_NAME
-            self._mode = self.MODE_BLACKSHADOW
-            return
-
-        with open(self._config_path, "r") as f:
-            config = yaml.safe_load(f) or {}
-
-        # Load mode from config
-        self._mode = config.get("mode", self.MODE_BLACKSHADOW)
-        self._rules = self._parse_rules(config.get("shadows", {}))
-        self._agent_name = config.get("agent", self.STANDALONE_AGENT_NAME)
-        logma.info(f"Loaded standalone shadow rules: {list(self._rules.keys())}, mode: {self._mode}")
-
-    def get_agent_name(self) -> str:
-        """
-        Get the current agent name.
-
+            skill_names: List of skill names to load.
         Returns:
-            Agent name string.
+            Formatted skills content.
         """
-        if self._agent_name:
-            return self._agent_name
+        parts = []
+        for name in skill_names:
+            content = self.load_skill(name)
+            if content:
+                content = self._strip_frontmatter(content)
+                parts.append(f"### Skill: {name}\n\n{content}")
+        return "\n\n---\n\n".join(parts) if parts else ""
 
-        if self._config_provided:
-            return "morg"  # Default for senbot
-
-        return self.STANDALONE_AGENT_NAME
-
-    def get_mode(self) -> str:
+    def parse(self, text: str | None) -> list[dict[str, Any]]:
         """
-        Get the current shadow mode.
+        Parse tool calls from text.
 
-        Returns:
-            "blackshadow" or "whiteshadow"
-        """
-        return self._mode
-
-    def set_agent_name(self, name: str) -> None:
-        """
-        Manually set agent name (useful for testing).
-
-        Args:
-            name: Agent name to use.
-        """
-        self._agent_name = name
-
-    def _expand_template(self, template: str, command: str = "", args: str = "") -> str:
-        """
-        Expand placeholders in a template string.
-
-        Args:
-            template: Template string with placeholders.
-            command: Full original command.
-            args: Arguments portion of command.
-
-        Returns:
-            Expanded string.
-        """
-        agent = self.get_agent_name()
-
-        replacements = {
-            "{agent}": agent,
-            "{command}": command,
-            "{args}": args,
+        Returns a list of tool call dicts with structure:
+        {
+            "id": str,
+            "type": "function",
+            "function": {"name": str, "arguments": str (JSON)}
         }
-
-        result = template
-        for placeholder, value in replacements.items():
-            result = result.replace(placeholder, value)
-
-        return result
-
-    def _matches(self, command: str, pattern: str) -> bool:
         """
-        Check if command matches a pattern.
+        if not text:
+            return []
 
-        Supports:
-        - Exact match: "git push"
-        - Regex: "^git push.*gamma$"
-        - Wildcard: "git push *gamma*" (converts to regex)
-        - Block all: "*" matches everything
+        # Try each pattern in order
+        tool_calls = self._parse_xml_tags(text)
+        if tool_calls:
+            return tool_calls
 
-        Args:
-            command: The command to check.
-            pattern: Pattern to match against (exact, regex, or wildcard).
+        tool_calls = self._parse_minimax_tags(text)
+        if tool_calls:
+            return tool_calls
 
-        Returns:
-            True if command matches pattern.
-        """
-        # Wildcard: match everything (block all)
-        if pattern == "*":
-            return True
+        tool_calls = self._parse_bash_blocks(text)
+        if tool_calls:
+            return tool_calls
 
-        # Exact match
-        if pattern == command:
-            return True
-
-        # Regex (starts with ^ or ends with $)
-        if pattern.startswith("^") or pattern.endswith("$"):
-            try:
-                return bool(re.search(pattern, command))
-            except re.error:
-                logma.warning(f"Invalid regex pattern: {pattern}")
-                return False
-
-        # Wildcard pattern (contains *)
-        if "*" in pattern:
-            # Convert glob to regex: git *push* → ^git .*push.*$
-            regex_pattern = "^" + pattern.replace(".", r"\.").replace("*", ".*") + "$"
-            try:
-                return bool(re.search(regex_pattern, command))
-            except re.error:
-                logma.warning(f"Invalid wildcard pattern: {pattern}")
-                return False
-
-        # Try as regex anyway (in case user put regex without anchors)
-        try:
-            return bool(re.search(pattern, command))
-        except re.error:
-            return False
+        tool_calls = self._parse_plain_commands(text)
+        return tool_calls
 
     def process(self, tool_name: str, command: str, args: str = "") -> ShadowResult:
         """
@@ -881,6 +735,127 @@ class ShadowTool:
             success=True,
         )
 
+    async def query_relevant_skills(
+        self,
+        query_context: str,
+        top_k: int = 5,
+        use_hybrid: bool = True,
+    ) -> list[str]:
+        """
+        Query Glain for relevant skills based on context.
+
+        Args:
+            query_context: The query text to search for relevant skills.
+            top_k: Maximum number of skills to return.
+            use_hybrid: Whether to use hybrid search.
+
+        Returns:
+            List of skill names ranked by relevance.
+        """
+        try:
+            if not self.glain_config or not self.glain_config.enabled:
+                raise ImportError("Glain not enabled")
+            # Initialize Glain
+            glain_db_path = self.glain_config.db_path or (self.workspace.parent / "glain.db")
+            glain = ContextEngine(db_path=str(glain_db_path))
+
+            # Query Glain for skills
+            results = glain.query(
+                query_text=query_context,
+                metadata_filter={"type": "skill"},
+                use_hybrid=use_hybrid,
+                use_overlay=False,
+            )
+
+            # Extract skill names from results
+            relevant_skills = []
+            for result in results:
+                skill_name = result.get("metadata", {}).get("name")
+                if skill_name and skill_name not in relevant_skills:
+                    relevant_skills.append(skill_name)
+                    if len(relevant_skills) >= top_k:
+                        break
+
+            logma.debug(f"Found {len(relevant_skills)} relevant skills for query: {query_context[:50]}...")
+            return relevant_skills
+
+        except ImportError:
+            logma.warning("Glain not available, falling back to always skills")
+            return self.get_always_skills()
+        except Exception as e:
+            logma.error(f"Failed to query skills from Glain: {e}")
+            return self.get_always_skills()
+
+    def register_default_tools(
+        self,
+        provider: "LLMProvider | None" = None,
+    ) -> None:
+        """Register the default set of tools."""
+        self._register_filesystem_tools()
+        self._register_exec_tool()
+        self._register_glain_tool()
+        self._register_axn_tool(axn_config)
+        self._register_wiggum_tools(wiggum_config, provider)
+        self._register_mindot_tool(mindot_config)
+        self._register_web_tools()
+        self._register_message_tool(send_callback)
+        self._register_spawn_tool(subagent_manager, zmq_manager)  # Pass zmq_manager for ZMQ-based spawn
+        self._register_subagent_bus_tools(zmq_manager)
+        self._register_experience_tool(experiences_store)
+        self._register_cron_tool(cron_service)
+        self._register_process_status_tool(process_manager)
+        self._register_sandstone_tool(sandstone_manager)
+        self._register_pycurity_tool()
+        self._register_dalphin_tool()
+        self._register_titan_tool()
+        self._register_sasquatch_tool()
+
+    def reload(self) -> None:
+        """Reload configuration (standalone mode only)."""
+        if not self._config_provided:
+            self._load_standalone_config()
+        else:
+            logma.warning("Cannot reload - config was passed in from senbot")
+
+    def set_agent_name(self, name: str) -> None:
+        """
+        Manually set agent name (useful for testing).
+
+        Args:
+            name: Agent name to use.
+        """
+        self._agent_name = name
+
+    def set_tool_context(self, channel: str, chat_id: str, message_id: str | None = None) -> None:
+        """Update context for all tools that need routing info."""
+        if message_tool := self.registry.get("message"):
+            if isinstance(message_tool, MessageTool):
+                message_tool.set_context(channel, chat_id, message_id)
+
+        # Support both old SpawnTool and new ZMQ-based SpawnSubagentTool
+        if spawn_tool := self.registry.get("spawn"):
+            if isinstance(spawn_tool, SpawnTool):
+                spawn_tool.set_context(channel, chat_id)
+            # Import ZMQ spawn tool type check
+            from xskillaber.tools.subagent.spawn_zmq import SpawnSubagentTool
+
+            if isinstance(spawn_tool, SpawnSubagentTool):
+                spawn_tool.set_context(channel, chat_id)
+
+        if cron_tool := self.registry.get("cron"):
+            if isinstance(cron_tool, CronTool):
+                cron_tool.set_context(channel, chat_id)
+
+        # Update SubagentBusStatusReportTool with agent loop reference
+        if status_report_tool := self.registry.get("subagent_bus_status_report"):
+            from xskillaber.tools.subagent.subagent_bus_extended import (
+                SubagentBusStatusReportTool,
+            )
+
+            if isinstance(status_report_tool, SubagentBusStatusReportTool):
+                # Try to find agent loop in parent caller or rely on lazy set if available
+                pass
+
     def should_shadow(self, tool_name: str) -> bool:
         """
         Check if a tool has any shadow rules defined.
@@ -893,462 +868,40 @@ class ShadowTool:
         """
         return tool_name in self._rules or "any" in self._rules
 
-    def reload(self) -> None:
-        """Reload configuration (standalone mode only)."""
-        if not self._config_provided:
-            self._load_standalone_config()
-        else:
-            logma.warning("Cannot reload - config was passed in from senbot")
+    def _cache_summary_to_glain(self, summary: str) -> None:
+        """Cache skills summary to Glain."""
+        try:
+            from glain import ContextEngine
 
+            if not self.glain_config or not self.glain_config.enabled:
+                return
 
-# Default instance
-_default_shadow: Optional[ShadowTool] = None
+            glain_db_path = self.glain_config.db_path or (self.workspace.parent / "glain.db")
+            glain = ContextEngine(db_path=str(glain_db_path))
 
-
-def get_shadow_tool(
-    config: Optional[dict] = None, config_path: Optional[str] = None, mode: str = "blackshadow"
-) -> ShadowTool:
-    """
-    Get the default ShadowTool instance.
-
-    Args:
-        config: Optional dict with shadow rules (senbot integration).
-        config_path: Optional path to config file (standalone mode).
-        mode: Default mode if not specified in config - "blackshadow" or "whiteshadow"
-
-    Returns:
-        ShadowTool instance.
-    """
-    global _default_shadow
-
-    # Always create new instance if config provided (senbot mode)
-    if config is not None:
-        return ShadowTool(config=config, mode=mode)
-
-    # Use singleton for standalone mode
-    if _default_shadow is None:
-        _default_shadow = ShadowTool(config_path=config_path, mode=mode)
-
-    return _default_shadow
-
-
-def reset_shadow_tool() -> None:
-    """Reset the default ShadowTool instance."""
-    global _default_shadow
-    _default_shadow = None
-
-
-class RedundancyChecker:
-    """
-    Checks for redundant tool calls.
-
-    Detects when the same tool with the same arguments
-    is called multiple times in succession.
-    """
-
-    def __init__(self, max_repeats: int = 2):
-        """
-        Initialize redundancy checker.
-
-        Args:
-            max_repeats: Maximum allowed repeats before marking as redundant
-        """
-        self.max_repeats = max_repeats
-
-    def is_redundant(self, messages: list[dict], tool_name: str, tool_args: dict[str, Any]) -> bool:
-        """
-        Check if the same tool call with same args was just made.
-
-        Args:
-            messages: Conversation history
-            tool_name: Name of the tool being called
-            tool_args: Arguments to the tool
-
-        Returns:
-            True if the call is redundant
-        """
-        count = 0
-        for msg in reversed(messages):
-            if msg["role"] == "user":
-                break
-            if msg["role"] == "assistant" and msg.get("tool_calls"):
-                for tc in msg["tool_calls"]:
-                    func = tc.get("function", {})
-                    if func.get("name") == tool_name:
-                        try:
-                            # Handle both dict and string arguments
-                            raw_args = func.get("arguments", "{}")
-                            if isinstance(raw_args, str):
-                                prev_args = json.loads(raw_args)
-                            else:
-                                prev_args = raw_args
-
-                            if prev_args == tool_args:
-                                count += 1
-                        except (json.JSONDecodeError, TypeError):
-                            pass
-            if count >= self.max_repeats:
-                logma.debug(f"Detected redundant tool call: {tool_name} with args {tool_args}")
-                return True
-        return False
-
-
-class ToolCallParser:
-    """
-    Parses tool calls from text responses.
-
-    Handles fallback patterns when models don't use native tool calling:
-    - minimax-style XML tags
-    - Bash code blocks
-    - Plain command lines
-    """
-
-    # Patterns for plain command detection
-    COMMAND_PATTERNS = [
-        r"^(cd|ls|grep|find|cat|head|tail|rm|mkdir|cp|mv|touch|chmod|chown)\s+.*$",
-        r"^git\s+(pull|push|commit|add|status|log|diff|checkout|branch).*$",
-        r"^python\s+.*\.py.*$",
-        r"^pip\s+.*$",
-        r"^curl\s+.*$",
-        r"^wget\s+.*$",
-        r"^docker\s+.*$",
-        r"^podman\s+.*$",
-        r"^systemctl\s+.*$",
-        r"^senbot\s+.*$",
-        r"^glain\s+.*$",
-        # TODO: add more patterns for other tools how to make this dynamic but still safe?
-    ]
-
-    @staticmethod
-    def strip_think(text: str | None) -> str | None:
-        """Remove <think,…</think,> blocks and tool call tags from content."""
-        if not text:
-            return None
-        # Remove reasoning blocks
-        text = re.sub(r"<\|?assistant\|?>", "", text)
-        text = re.sub(r"<think[\s\S]*?</think,?>", "", text)
-
-        # Remove tool call tags (including unclosed or malformed ones)
-        # 1. Standard tags: <tool_call name="...">...</tool_call>
-        text = re.sub(r'<tool_call name="[^"]*"[\s\S]*?(?:</tool_call>|/>|$)', "", text)
-
-        # 2. Minimax tags: <minimax:tool_call>...</minimax:tool_call>
-        text = re.sub(r"<(?:minimax:)?tool_call[\s\S]*?(?:</(?:minimax:)?tool_call>|$)", "", text)
-
-        # 3. Tool name as tag: <write_file ... /> or <write_file ...>...</write_file>
-        # This covers common tool names but avoids standard HTML-like tags if possible
-        # For simplicity and coverage, we match tags that look like tool names
-        tool_names_re = r"(?:write_file|read_file|exec|list_dir|edit_file|glain|mindot|wiggumhammer|web_search|mcp_\w+)"
-        # Handle tags with content: <tag>content</tag> -> remove everything
-        text = re.sub(
-            rf"<{tool_names_re}\b[^>]*?>[\s\S]*?</{tool_names_re}>",
-            "",
-            text,
-        )
-        # Handle self-closing or unclosed tags: <tag ... /> or <tag ...> (if no closing tag found)
-        # We need to be careful not to match too much if the tag is unclosed.
-        # If it's a self-closing tag <tag ... />, we can safely remove it.
-        # Improved: match attributes correctly to avoid stopping at > inside quotes.
-        text = re.sub(
-            rf"<{tool_names_re}\b(?:\s+\w+=\"[^\"]*\")*\s*/>",
-            "",
-            text,
-        )
-        # If it's an unclosed tag <tag ...> (no /> and no closing tag found by previous sub),
-        # we try to match <tag ... > but handle quotes.
-        text = re.sub(
-            rf"<{tool_names_re}\b(?:\s+\w+=\"[^\"]*\")*\s*>",
-            "",
-            text,
-        )
-        # Final fallback for really broken tags like <exec command="... (no closing >)
-        text = re.sub(
-            rf"<{tool_names_re}\b(?:\s+\w+=\"[^\"]*\")*\s*$",
-            "",
-            text,
-        )
-        # Final cleanup for any leftover closing tags
-        text = re.sub(
-            rf"</{tool_names_re}>",
-            "",
-            text,
-        )
-
-        # 4. Tool results: <tool_result name="...">...</tool_result>
-        text = re.sub(r'<tool_result name="[\s\S]*?(?:</tool_result>|/>|$)', "", text)
-
-        # Remove minimax internal tags that might remain if the outer tag was malformed
-        text = re.sub(r"</?(?:parameter|invoke|minimax:tool_call|tool_call).*?>", "", text)
-
-        # Remove JSON tool call blocks (e.g., {"tool": "...", "args": {...}})
-        # Handle cases where multiple JSON blocks are separated by whitespace or newlines
-        text = re.sub(r'\{\s*"tool":\s*"[^"]*",\s*"args":\s*\{[\s\S]*?\}\s*\}', "", text)
-
-        return text.strip() or None
-
-    def parse(self, text: str | None) -> list[dict[str, Any]]:
-        """
-        Parse tool calls from text.
-
-        Returns a list of tool call dicts with structure:
-        {
-            "id": str,
-            "type": "function",
-            "function": {"name": str, "arguments": str (JSON)}
-        }
-        """
-        if not text:
-            return []
-
-        # Try each pattern in order
-        tool_calls = self._parse_xml_tags(text)
-        if tool_calls:
-            return tool_calls
-
-        tool_calls = self._parse_minimax_tags(text)
-        if tool_calls:
-            return tool_calls
-
-        tool_calls = self._parse_bash_blocks(text)
-        if tool_calls:
-            return tool_calls
-
-        tool_calls = self._parse_plain_commands(text)
-        return tool_calls
-
-    def _parse_xml_tags(self, text: str) -> list[dict[str, Any]]:
-        """Parse XML-style tool calls (both <tool_call name="..."> and <tool_name ...>)."""
-        tool_calls = []
-
-        # 1. Standard <tool_call name="..."> tags
-        matches = re.findall(
-            r'<tool_call name="([^"]*)"([^>]*)>([\s\S]*?)(?:</tool_call>|(?=<tool_call|<minimax:tool_call|$))',
-            text,
-        )
-        for i, (name, attrs_str, content) in enumerate(matches):
-            if not name:
-                continue
-            self._process_xml_match(tool_calls, name, attrs_str, content, f"xml_{name}_{i}")
-
-        # 2. Tool name as tag: <write_file path="..."> or <write_file>...</write_file>
-        # We only look for known tool-like patterns to avoid matching random XML/HTML
-        # We also support mcp_ prefixed tools
-        tool_names_pattern = (
-            r"write_file|read_file|exec|list_dir|edit_file|glain|mindot|wiggumhammer|web_search|mcp_\w+"
-        )
-        # Find all tags that look like tool names
-        all_tags = re.findall(rf"<({tool_names_pattern})\b", text)
-        for tool_name in set(all_tags):
-            # Match <tool_name ... /> or <tool_name ...>...</tool_name>
-            # Pattern: <name (attrs) (> (content) </name> | />)
-            # For unclosed tags, we stop at the next tag or end of string.
-            # We must NOT match > inside attributes.
-            # Improved pattern to handle attributes with > correctly.
-            # We allow multiple attributes and then either a self-closing /> or a >.
-            # If it's >, we look for a closing tag or end of string.
-            pattern = (
-                rf"<{tool_name}\b((?:\s+\w+=\"[^\"]*\")*)(?:\s*/>|>(?:([\s\S]*?)</{tool_name}>|([\s\S]*?)(?=<|$)))"
+            glain.add_context(
+                text=summary,
+                metadata={"type": "skills_summary"},
             )
-            # For unclosed tags that don't even have a closing >, we need another pattern
-            # <exec command="...
-            unclosed_pattern = rf"<{tool_name}\b((?:\s+\w+=\"[^\"]*\")*)\s*$"
+        except Exception:
+            pass
 
-            matches = re.findall(pattern, text)
-            for i, (attrs_str, content_closed, content_unclosed) in enumerate(matches):
-                content = content_closed or content_unclosed or ""
-                self._process_xml_match(tool_calls, tool_name, attrs_str, content, f"tag_{tool_name}_{i}")
+    def _check_requirements(self, skill_meta: dict) -> bool:
+        """Check if skill requirements are met (bins, env vars)."""
+        requires = skill_meta.get("requires", {})
+        for b in requires.get("bins", []):
+            if not shutil.which(b):
+                return False
+        for env in requires.get("env", []):
+            if not os.environ.get(env):
+                return False
+        return True
 
-            if not matches:
-                unclosed_matches = re.findall(unclosed_pattern, text)
-                for i, attrs_str in enumerate(unclosed_matches):
-                    self._process_xml_match(tool_calls, tool_name, attrs_str, "", f"tag_unc_{tool_name}_{i}")
-
-        return tool_calls
-
-    def _process_xml_match(
-        self,
-        tool_calls: list,
-        name: str,
-        attrs_str: str,
-        content: str,
-        call_id: str,
-    ) -> None:
-        """Process a single XML tool call match and add it to the list."""
-        args = {}
-
-        # 1. Parse attributes if any
-        if attrs_str:
-            attr_matches = re.findall(r'(\w+)\s*=\s*"([^"]*)"', attrs_str)
-            for k, v in attr_matches:
-                args[k] = v
-
-        # 2. Parse content
-        content = content.strip()
-        if content:
-            # Clean up residual tags from content
-            clean_content = re.sub(r"</?(?:parameter|invoke|minimax:tool_call|tool_call).*?>", "", content).strip()
-
-            try:
-                # If content is JSON, merge it with attributes
-                # Handle cases with multiple JSON objects or trailing text by using a robust loader
-                content_json = None
-                try:
-                    content_json = json.loads(clean_content)
-                except json.JSONDecodeError:
-                    # Try to find a JSON object at the start of the string
-                    # This handles "Extra data" by ignoring it for the initial attempt
-                    match = re.search(r"^\s*(\{[\s\S]*?\}|\[[\s\S]*?\])", clean_content)
-                    if match:
-                        try:
-                            content_json = json.loads(match.group(1))
-                        except json.JSONDecodeError:
-                            pass
-
-                if isinstance(content_json, dict):
-                    args.update(content_json)
-                elif content_json is not None:
-                    # If it's a simple value and we don't have a main arg yet
-                    if "content" not in args and name == "write_file":
-                        args["content"] = clean_content
-                    elif "command" not in args and name == "exec":
-                        args["command"] = clean_content
-                    else:
-                        args["_content"] = clean_content
-                else:
-                    # Re-raise to trigger the fallback logic below
-                    raise json.JSONDecodeError("Not valid JSON", clean_content, 0)
-            except json.JSONDecodeError:
-                # Not JSON, treat as raw content for appropriate tools
-                if clean_content:
-                    if "content" not in args and name == "write_file":
-                        args["content"] = clean_content
-                    elif "command" not in args and name == "exec":
-                        args["command"] = clean_content
-                    elif "path" not in args and name in ("read_file", "list_dir"):
-                        args["path"] = clean_content
-                    else:
-                        # Check for key: value pairs in content
-                        kv_match = re.match(r"^(\w+)\s*:\s*(.*)$", clean_content, re.MULTILINE)
-                        if kv_match:
-                            args[kv_match.group(1)] = kv_match.group(2).strip()
-                        else:
-                            args["_content"] = clean_content
-
-        if not args and not content:
-            # If still no args, maybe it was a simple tag without attributes or content
-            return
-
-        tool_calls.append(
-            {
-                "id": call_id,
-                "type": "function",
-                "function": {
-                    "name": name,
-                    "arguments": json.dumps(args, ensure_ascii=False),
-                },
-            }
-        )
-
-    def _parse_minimax_tags(self, text: str) -> list[dict[str, Any]]:
-        """Parse minimax-style XML tool call tags (including malformed)."""
-        tool_calls = []
-
-        # Find all tool call blocks (including those that might end with </invoke> or just the end of string)
-        minimax_blocks = re.findall(
-            r"<(?:minimax:)?tool_call>([\s\S]*?)(?:</(?:minimax:)?tool_call>|</invoke>|$)",
-            text,
-        )
-
-        for i, block in enumerate(minimax_blocks):
-            # If the block is empty but there's an unclosed one, re-check
-            if not block and "<invoke" in text:
-                # Fallback: try to find invoke/parameter directly if tool_call tag was weird
-                block = text
-
-            invoke_match = re.search(r"<invoke name=\"(.*?)\">", block)
-            param_match = re.search(r"<parameter name=\"(.*?)\">([\s\S]*?)(?:</parameter>|$)", block)
-
-            if invoke_match and param_match:
-                name = invoke_match.group(1)
-                param_name = param_match.group(1)
-                param_val = param_match.group(2)
-
-                # Strip potential markdown blocks from inside parameters
-                clean_val = self._clean_parameter_value(param_val)
-
-                # Clean value should NOT be wrapped in a dict here if we want to avoid double-escaping
-                # when it is dumped later. But minimax format is name/parameter.
-                # If we have multiple parameters, we'd need a dict.
-                # For now, keep it as is but ensure we don't double-dump if it's already a string.
-                args = {param_name: clean_val}
-                tool_calls.append(
-                    {
-                        "id": f"minimax_{name}_{i}",
-                        "type": "function",
-                        "function": {
-                            "name": name,
-                            "arguments": json.dumps(args, ensure_ascii=False),
-                        },
-                    }
-                )
-
-        return tool_calls
-
-    def _parse_bash_blocks(self, text: str) -> list[dict[str, Any]]:
-        """Parse bash/sh code blocks as exec tool calls."""
-        tool_calls = []
-
-        # Handle both closed and unclosed blocks
-        bash_blocks = re.findall(
-            r"```(?:bash|sh)\n([\s\S]*?)(?:\n```|\n</parameter>|\n</invoke>|\n```$|\n$)",
-            text,
-        )
-
-        for i, block in enumerate(bash_blocks):
-            content = block.strip()
-            if not content:
-                continue
-
-            # Strip any residual tags
-            content = re.sub(r"</?(?:parameter|invoke|minimax:tool_call|tool_call).*?>", "", content).strip()
-
-            tool_calls.append(
-                {
-                    "id": f"fallback_exec_{i}",
-                    "type": "function",
-                    "function": {
-                        "name": "exec",
-                        "arguments": json.dumps({"command": content}),
-                    },
-                }
-            )
-
-        return tool_calls
-
-    def _parse_plain_commands(self, text: str) -> list[dict[str, Any]]:
-        """Parse plain command lines as exec tool calls."""
-        tool_calls = []
-
-        for line in text.split("\n"):
-            line = line.strip()
-            if not line or line.startswith("#") or line.startswith("//"):
-                continue
-
-            for pattern in self.COMMAND_PATTERNS:
-                if re.match(pattern, line, re.IGNORECASE):
-                    tool_calls.append(
-                        {
-                            "id": f"plain_cmd_{len(tool_calls)}",
-                            "type": "function",
-                            "function": {
-                                "name": "exec",
-                                "arguments": json.dumps({"command": line}),
-                            },
-                        }
-                    )
-                    break
-
-        return tool_calls
+    def _clear_cache(self):
+        """Clear the skills cache."""
+        self._cache_skills = None
+        self._cache_metadata = {}
+        self._cache_summary = None
 
     def _clean_parameter_value(self, value: str) -> str:
         """Clean parameter value from markdown blocks and tags."""
@@ -1369,122 +922,31 @@ class ToolCallParser:
 
         return clean_val
 
-    @staticmethod
-    def format_hint(tool_calls: list) -> str:
-        """Format tool calls as concise hint, e.g. 'web_search("query")'."""
-
-        def _fmt(tc):
-            val = None
-            # Extract arguments as a dictionary-like object if possible
-            args = tc.arguments
-            if isinstance(args, str):
-                try:
-                    # If it's a JSON string representing a dict, parse it
-                    if args.strip().startswith("{"):
-                        import json
-
-                        parsed = json.loads(args)
-                        if isinstance(parsed, dict):
-                            args = parsed
-                except Exception:
-                    pass
-
-            if isinstance(args, dict) and args:
-                val = next(iter(args.values()), None)
-            elif isinstance(args, str):
-                val = args
-            elif isinstance(args, list) and args:
-                val = str(args[0])
-
-            if not isinstance(val, str):
-                return tc.name
-            return f'{tc.name}("{val[:40]}…")' if len(val) > 40 else f'{tc.name}("{val}")'
-
-        return ", ".join(_fmt(tc) for tc in tool_calls)
-
-
-class ToolExecutor:
-    """
-    Executes tool calls with support for parallel execution.
-
-    Features:
-    - Parallel execution of independent tools
-    - Timeout handling per tool
-    - Error categorization via ErrorHandler
-    - Result aggregation
-    - Retry hints for transient errors
-    """
-
-    # Tools that should NOT be parallelized (have side effects or dependencies)
-    SERIAL_TOOLS = {
-        "spawn",  # Spawns sub-agent
-        "message",  # Sends message to user
-        "edit_file",  # File modifications
-        "write_file",  # File modifications
-        "delete_file",  # File modifications
-        "bash",  # Terminal commands often have side effects
-    }
-
-    def __init__(
-        self,
-        tools: "ToolManager",
-        max_concurrent: int = 5,
-        default_timeout: float = 180.0,
-        error_handler: Optional[ErrorHandler] = None,
-        wiggum_manager: Any = None,
-    ):
-        self.tools = tools
-        self.max_concurrent = max_concurrent
-        self.default_timeout = default_timeout
-        self.error_handler = error_handler or ErrorHandler()
-        self.wiggum_manager = wiggum_manager
-
-    async def execute_all(
-        self,
-        tool_calls: list[ToolCallRequest],
-        context: dict[str, Any] | None = None,
-    ) -> list[ToolResult]:
+    def _expand_template(self, template: str, command: str = "", args: str = "") -> str:
         """
-        Execute multiple tool calls, parallelizing when possible.
+        Expand placeholders in a template string.
 
         Args:
-            tool_calls: List of tool calls to execute
-            context: Optional context for execution (channel, chat_id, etc)
+            template: Template string with placeholders.
+            command: Full original command.
+            args: Arguments portion of command.
 
         Returns:
-            List of results in the same order as input
+            Expanded string.
         """
-        if not tool_calls:
-            return []
+        agent = self.get_agent_name()
 
-        # Single tool - just execute it
-        if len(tool_calls) == 1:
-            result = await self._execute_one(tool_calls[0], context=context)
-            return [result]
+        replacements = {
+            "{agent}": agent,
+            "{command}": command,
+            "{args}": args,
+        }
 
-        # Categorize tools into serial and parallel groups
-        serial_calls = []
-        parallel_calls = []
+        result = template
+        for placeholder, value in replacements.items():
+            result = result.replace(placeholder, value)
 
-        for tc in tool_calls:
-            if tc.name in self.SERIAL_TOOLS:
-                serial_calls.append(tc)
-            else:
-                parallel_calls.append(tc)
-
-        results: list[ToolResult] = []
-
-        # Execute parallel tools first
-        if parallel_calls:
-            parallel_results = await self._execute_parallel(parallel_calls, context=context)
-            results.extend(parallel_results)
-
-        # Execute serial tools sequentially
-        for tc in serial_calls:
-            result = await self._execute_one(tc, context=context)
-            results.append(result)
-
-        return results
+        return result
 
     async def _execute_parallel(
         self,
@@ -1614,320 +1076,741 @@ class ToolExecutor:
                 retry=info.should_retry,
             )
 
-    def format_result(self, result: ToolResult) -> str:
-        """Format a tool result for the LLM."""
-        if result.success:
-            return result.content or "Tool completed successfully."
-        else:
-            retry_hint = " (will retry)" if result.retry else ""
-            return f"Error: {result.error}{retry_hint}"
+    def _get_skill_meta(self, name: str) -> dict:
+        """Get metadata for a skill (cached in frontmatter)."""
+        meta = self.get_skill_metadata(name) or {}
+        return self._parse_metadata(meta.get("metadata", ""))
 
+    def _get_missing_requirements(self, skill_meta: dict) -> str:
+        """Get a description of missing requirements."""
+        missing = []
+        requires = skill_meta.get("requires", {})
+        for b in requires.get("bins", []):
+            if not shutil.which(b):
+                missing.append(f"CLI: {b}")
+        for env in requires.get("env", []):
+            if not os.environ.get(env):
+                missing.append(f"ENV: {env}")
+        return ", ".join(missing)
 
-class ToolManager:
-    """
-    Manages tool registration and configuration.
+    def _get_skill_description(self, name: str) -> str:
+        """Get the description of a skill from its frontmatter."""
+        meta = self.get_skill_metadata(name)
+        if meta and meta.get("description"):
+            return meta["description"]
+        return name  # Fallback to skill name
 
-    Extracted from AgentLoop to improve modularity and testability.
-    """
+    def _get_summary_from_glain(self) -> Optional[str]:
+        """Get cached skills summary from Glain."""
+        try:
+            from glain import ContextEngine
 
-    def __init__(
-        self,
-        workspace: Path,
-        registry: "ToolRegistry | None" = None,
-        exec_config: "ExecToolConfig | None" = None,
-        glain_config: "GlainConfig | None" = None,
-        neo4j_config: "Neo4jConfig | None" = None,
-        brave_api_key: "str | None" = None,
-        restrict_to_workspace: bool = False,
-        shadow_config: "dict | None" = None,
-        agent_name: str = "morg",
-    ):
-        self.workspace = workspace
-        self.registry = registry or ToolRegistry()
-        self.exec_config = exec_config
-        self.glain_config = glain_config
-        self.neo4j_config = neo4j_config
-        self.brave_api_key = brave_api_key
-        self.restrict_to_workspace = restrict_to_workspace
-        self.shadow_config = shadow_config
-        self.agent_name = agent_name
+            if not self.glain_config or not self.glain_config.enabled:
+                return None
 
-        # Initialize ToolRegistry with ShadowTool config
-        if registry:
-            self.registry = registry
-        else:
-            self.registry = ToolRegistry(shadow_config=shadow_config, agent_name=agent_name)
+            glain_db_path = self.glain_config.db_path or (self.workspace.parent / "glain.db")
+            glain = ContextEngine(db_path=str(glain_db_path))
 
-    def register_default_tools(
-        self,
-        provider: "LLMProvider | None" = None,
-        axn_config: "AxnConfig | None" = None,
-        wiggum_config: "WiggumConfig | None" = None,
-        mindot_config: "MindotConfig | None" = None,
-        cron_service: "CronService | None" = None,
-        subagent_manager: Any = None,
-        send_callback: Any = None,
-        experiences_store: Any = None,
-        process_manager: Any = None,
-        zmq_manager: Any = None,
-        sandstone_manager: Any = None,
-    ) -> None:
-        """Register the default set of tools."""
-        self._register_filesystem_tools()
-        self._register_exec_tool()
-        self._register_glain_tool()
-        self._register_axn_tool(axn_config)
-        self._register_wiggum_tools(wiggum_config, provider)
-        self._register_mindot_tool(mindot_config)
-        self._register_web_tools()
-        self._register_message_tool(send_callback)
-        self._register_spawn_tool(subagent_manager, zmq_manager)  # Pass zmq_manager for ZMQ-based spawn
-        self._register_subagent_bus_tools(zmq_manager)
-        self._register_experience_tool(experiences_store)
-        self._register_cron_tool(cron_service)
-        self._register_process_status_tool(process_manager)
-        self._register_sandstone_tool(sandstone_manager)
-        self._register_pycurity_tool()
-        self._register_dalphin_tool()
-        self._register_titan_tool()
-        self._register_sasquatch_tool()
-
-    def _register_filesystem_tools(self) -> None:
-        """Register filesystem tools (read, write, edit, list)."""
-        allowed_dir = self.workspace if self.restrict_to_workspace else None
-        for cls in (ReadFileTool, WriteFileTool, EditFileTool, ListDirTool):
-            self.registry.register(cls(workspace=self.workspace, allowed_dir=allowed_dir))
-
-    def _register_exec_tool(self) -> None:
-        """Register shell execution tool."""
-        exec_config = self.exec_config or ExecToolConfig()
-        self.registry.register(
-            ExecTool(
-                working_dir=str(self.workspace),
-                timeout=exec_config.timeout,
-                restrict_to_workspace=self.restrict_to_workspace,
+            results = glain.query(
+                query_text="skills summary",
+                metadata_filter={"type": "skills_summary"},
+                use_hybrid=False,
+                use_overlay=False,
             )
-        )
 
-    def _register_glain_tool(self) -> None:
-        """Register Glain knowledge base tool."""
-        from xskillaber.utils.config import GlainConfig
+            if results:
+                return results[0].get("text", "")
+        except Exception:
+            pass
+        return None
 
-        glain_config = self.glain_config or GlainConfig()
-        if not glain_config.enabled:
-            return
+    def _load_skill_from_glain(self, name: str) -> Optional[str]:
+        """Load skill content from Glain if available."""
+        try:
+            from glain import ContextEngine
 
-        glain_kwargs: dict = {
-            "db_path": str(self.workspace / glain_config.db_path),
-            "device": glain_config.device,
-            "model_name": glain_config.model_name,
-            "use_hybrid": glain_config.use_hybrid,
-            "use_overlay": glain_config.use_overlay,
-        }
+            if not self.glain_config or not self.glain_config.enabled:
+                return None
 
-        # Setup Neo4j if configured
-        if self.neo4j_config and self.neo4j_config.enabled:
-            os.environ["NEO4J_URI"] = "bolt://192.168.1.67:7687"
-            os.environ["NEO4J_USERNAME"] = "neo4j"
-            os.environ["NEO4J_PASSWORD"] = "arthr-neo4j"
+            glain_db_path = self.glain_config.db_path or (self.workspace.parent / "glain.db")
+            glain = ContextEngine(db_path=str(glain_db_path))
 
-        self.registry.register(GlainTool(**glain_kwargs))
-
-    def _register_axn_tool(self, axn_config: "AxnConfig | None") -> None:
-        """Register AXN task management tool if configured."""
-        if not axn_config or not axn_config.enabled:
-            return
-
-        task_dirs = axn_config.task_dirs or [str(self.workspace / "zz-work_")]
-        glain_tool = self.registry.get("glain")
-        mindot_tool = self.registry.get("mindot")
-        self.registry.register(
-            AxnTool(
-                task_dirs=task_dirs,
-                glain_tool=glain_tool,
-                mindot_tool=mindot_tool,
-                workspace=self.workspace,
+            results = glain.query(
+                query_text=f"skill {name}",
+                metadata_filter={"type": "skill", "name": name},
+                use_hybrid=False,  # Exact match
+                use_overlay=False,
             )
-        )
-        logma.info("Axn task management integrated")
 
-    def _register_wiggum_tools(
-        self,
-        wiggum_config: "WiggumConfig | None",
-        provider: "LLMConfig | None",
-    ) -> None:
-        """Register Wiggum and WiggumClock tools if configured."""
-        if not wiggum_config or not wiggum_config.enabled:
+            if results:
+                # Extract full content from Glain
+                for r in results:
+                    if r.get("metadata", {}).get("name") == name:
+                        return r.get("text", "")
+        except Exception:
+            pass
+        return None
+
+    def _load_standalone_config(self) -> None:
+        """Load shadow config from standalone location."""
+        if not os.path.exists(self._config_path):
+            logma.debug(f"No standalone shadow config at {self._config_path}")
+            self._rules = {}
+            self._agent_name = self.STANDALONE_AGENT_NAME
+            self._mode = self.MODE_BLACKSHADOW
             return
 
-        axn_tool = self.registry.get("taskaxn")
-        telegram_tool = self.registry.get("telegram")
-        glain_tool = self.registry.get("glain")
+        with open(self._config_path, "r") as f:
+            config = yaml.safe_load(f) or {}
 
-        wiggum_tool = WiggumTool(
-            workspace=self.workspace,
-            max_iterations=wiggum_config.max_iterations,
-            model=wiggum_config.model,
-            llm_provider=provider,
-            glain_tool=glain_tool,
-            axn_tool=axn_tool,
-            telegram_tool=telegram_tool,
+        # Load mode from config
+        self._mode = config.get("mode", self.MODE_BLACKSHADOW)
+        self._rules = self._parse_rules(config.get("shadows", {}))
+        self._agent_name = config.get("agent", self.STANDALONE_AGENT_NAME)
+        logma.info(f"Loaded standalone shadow rules: {list(self._rules.keys())}, mode: {self._mode}")
+
+    def _parse_xml_tags(self, text: str) -> list[dict[str, Any]]:
+        """Parse XML-style tool calls (both <tool_call name="..."> and <tool_name ...>)."""
+        tool_calls = []
+
+        # 1. Standard <tool_call name="..."> tags
+        matches = re.findall(
+            r'<tool_call name="([^"]*)"([^>]*)>([\s\S]*?)(?:</tool_call>|(?=<tool_call|<minimax:tool_call|$))',
+            text,
         )
-        self.registry.register(wiggum_tool)
-        logma.info("Wiggum code development loop integrated with provider, Glain, AXN, and Telegram")
+        for i, (name, attrs_str, content) in enumerate(matches):
+            if not name:
+                continue
+            self._process_xml_match(tool_calls, name, attrs_str, content, f"xml_{name}_{i}")
 
-        # Integrate WiggumClock (Task Decomposition)
-        mindot_tool = self.registry.get("mindot")
-        self.registry.register(WiggumClockTool(mindot_tool=mindot_tool, glain_tool=glain_tool))
-        logma.info("WiggumClock (wigumclock) task decomposition integrated")
+        # 2. Tool name as tag: <write_file path="..."> or <write_file>...</write_file>
+        # We only look for known tool-like patterns to avoid matching random XML/HTML
+        # We also support mcp_ prefixed tools
+        tool_names_pattern = (
+            r"write_file|read_file|exec|list_dir|edit_file|glain|mindot|wiggumhammer|web_search|mcp_\w+"
+        )
+        # Find all tags that look like tool names
+        all_tags = re.findall(rf"<({tool_names_pattern})\b", text)
+        for tool_name in set(all_tags):
+            # Match <tool_name ... /> or <tool_name ...>...</tool_name>
+            # Pattern: <name (attrs) (> (content) </name> | />)
+            # For unclosed tags, we stop at the next tag or end of string.
+            # We must NOT match > inside attributes.
+            # Improved pattern to handle attributes with > correctly.
+            # We allow multiple attributes and then either a self-closing /> or a >.
+            # If it's >, we look for a closing tag or end of string.
+            pattern = (
+                rf"<{tool_name}\b((?:\s+\w+=\"[^\"]*\")*)(?:\s*/>|>(?:([\s\S]*?)</{tool_name}>|([\s\S]*?)(?=<|$)))"
+            )
+            # For unclosed tags that don't even have a closing >, we need another pattern
+            # <exec command="...
+            unclosed_pattern = rf"<{tool_name}\b((?:\s+\w+=\"[^\"]*\")*)\s*$"
 
-    def _register_mindot_tool(self, mindot_config: "MindotConfig | None") -> None:
-        """Register MindOT decision engine tool if configured."""
-        from mindot import xskillaber as mindot
+            matches = re.findall(pattern, text)
+            for i, (attrs_str, content_closed, content_unclosed) in enumerate(matches):
+                content = content_closed or content_unclosed or ""
+                self._process_xml_match(tool_calls, tool_name, attrs_str, content, f"tag_{tool_name}_{i}")
 
-        if hasattr(mindot, "MindOTTool"):
-            self.registry.register(mindot.MindOTTool())
-            logma.info("MindOT decision engine integrated")
-        else:
-            logma.warning("MindOT module found but MindOTTool is missing")
+            if not matches:
+                unclosed_matches = re.findall(unclosed_pattern, text)
+                for i, attrs_str in enumerate(unclosed_matches):
+                    self._process_xml_match(tool_calls, tool_name, attrs_str, "", f"tag_unc_{tool_name}_{i}")
 
-    def _register_web_tools(self) -> None:
-        """Register web search and fetch tools."""
-        self.registry.register(WebSearchTool(api_key=self.brave_api_key))
-        self.registry.register(WebFetchTool())
+        return tool_calls
 
-    def _register_message_tool(self, send_callback: Any) -> None:
-        """Register message sending tool."""
-        self.registry.register(MessageTool(send_callback=send_callback))
+    def _parse_minimax_tags(self, text: str) -> list[dict[str, Any]]:
+        """Parse minimax-style XML tool call tags (including malformed)."""
+        tool_calls = []
 
-    def _register_spawn_tool(self, subagent_manager: Any, zmq_manager: Any = None) -> None:
+        # Find all tool call blocks (including those that might end with </invoke> or just the end of string)
+        minimax_blocks = re.findall(
+            r"<(?:minimax:)?tool_call>([\s\S]*?)(?:</(?:minimax:)?tool_call>|</invoke>|$)",
+            text,
+        )
+
+        for i, block in enumerate(minimax_blocks):
+            # If the block is empty but there's an unclosed one, re-check
+            if not block and "<invoke" in text:
+                # Fallback: try to find invoke/parameter directly if tool_call tag was weird
+                block = text
+
+            invoke_match = re.search(r"<invoke name=\"(.*?)\">", block)
+            param_match = re.search(r"<parameter name=\"(.*?)\">([\s\S]*?)(?:</parameter>|$)", block)
+
+            if invoke_match and param_match:
+                name = invoke_match.group(1)
+                param_name = param_match.group(1)
+                param_val = param_match.group(2)
+
+                # Strip potential markdown blocks from inside parameters
+                clean_val = self._clean_parameter_value(param_val)
+
+                # Clean value should NOT be wrapped in a dict here if we want to avoid double-escaping
+                # when it is dumped later. But minimax format is name/parameter.
+                # If we have multiple parameters, we'd need a dict.
+                # For now, keep it as is but ensure we don't double-dump if it's already a string.
+                args = {param_name: clean_val}
+                tool_calls.append(
+                    {
+                        "id": f"minimax_{name}_{i}",
+                        "type": "function",
+                        "function": {
+                            "name": name,
+                            "arguments": json.dumps(args, ensure_ascii=False),
+                        },
+                    }
+                )
+
+        return tool_calls
+
+    def _parse_bash_blocks(self, text: str) -> list[dict[str, Any]]:
+        """Parse bash/sh code blocks as exec tool calls."""
+        tool_calls = []
+
+        # Handle both closed and unclosed blocks
+        bash_blocks = re.findall(
+            r"```(?:bash|sh)\n([\s\S]*?)(?:\n```|\n</parameter>|\n</invoke>|\n```$|\n$)",
+            text,
+        )
+
+        for i, block in enumerate(bash_blocks):
+            content = block.strip()
+            if not content:
+                continue
+
+            # Strip any residual tags
+            content = re.sub(r"</?(?:parameter|invoke|minimax:tool_call|tool_call).*?>", "", content).strip()
+
+            tool_calls.append(
+                {
+                    "id": f"fallback_exec_{i}",
+                    "type": "function",
+                    "function": {
+                        "name": "exec",
+                        "arguments": json.dumps({"command": content}),
+                    },
+                }
+            )
+
+        return tool_calls
+
+    def _parse_plain_commands(self, text: str) -> list[dict[str, Any]]:
+        """Parse plain command lines as exec tool calls."""
+        tool_calls = []
+
+        for line in text.split("\n"):
+            line = line.strip()
+            if not line or line.startswith("#") or line.startswith("//"):
+                continue
+
+            for pattern in self.COMMAND_PATTERNS:
+                if re.match(pattern, line, re.IGNORECASE):
+                    tool_calls.append(
+                        {
+                            "id": f"plain_cmd_{len(tool_calls)}",
+                            "type": "function",
+                            "function": {
+                                "name": "exec",
+                                "arguments": json.dumps({"command": line}),
+                            },
+                        }
+                    )
+                    break
+
+        return tool_calls
+
+    def _parse_rules(self, shadows: dict) -> dict[str, list[ShadowRule]]:
+        """Parse shadow rules from dict configuration."""
+        rules = {}
+
+        # Reserved keys that are not tool rules
+        RESERVED_KEYS = {"mode", "agent", "enabled"}
+
+        if not isinstance(shadows, dict):
+            logma.warning(f"Shadow rules should be a dict, got {type(shadows).__name__}")
+            return rules
+
+        for tool_name, rule_list in shadows.items():
+            # Skip reserved keys - they're config, not tool rules
+            if tool_name in RESERVED_KEYS:
+                continue
+
+            rules[tool_name] = []
+
+            # Type check: ensure rule_list is a list
+            if not isinstance(rule_list, list):
+                logma.warning(
+                    f"Shadow rules for '{tool_name}' should be a list, got {type(rule_list).__name__}: {rule_list}"
+                )
+                continue
+
+            for rule_data in rule_list:
+                # Type check: ensure rule_data is a dict
+                if not isinstance(rule_data, dict):
+                    logma.warning(
+                        f"Rule data for '{tool_name}' should be a dict, got {type(rule_data).__name__}: {rule_data}"
+                    )
+                    continue
+
+                rule = ShadowRule(
+                    name=rule_data.get("name", "unnamed"),
+                    match=rule_data.get("match", ""),
+                    action=rule_data.get("action", "execute"),
+                    replace=rule_data.get("replace", ""),
+                    message=rule_data.get("message", ""),
+                    post_command=rule_data.get("post_command", ""),
+                    enabled=rule_data.get("enabled", True),
+                )
+                if rule.enabled and rule.match:
+                    rules[tool_name].append(rule)
+        return rules
+
+    def _process_xml_match(
+        self,
+        tool_calls: list,
+        name: str,
+        attrs_str: str,
+        content: str,
+        call_id: str,
+    ) -> None:
+        """Process a single XML tool call match and add it to the list."""
+        args = {}
+
+        # 1. Parse attributes if any
+        if attrs_str:
+            attr_matches = re.findall(r'(\w+)\s*=\s*"([^"]*)"', attrs_str)
+            for k, v in attr_matches:
+                args[k] = v
+
+        # 2. Parse content
+        content = content.strip()
+        if content:
+            # Clean up residual tags from content
+            clean_content = re.sub(r"</?(?:parameter|invoke|minimax:tool_call|tool_call).*?>", "", content).strip()
+
+            try:
+                # If content is JSON, merge it with attributes
+                # Handle cases with multiple JSON objects or trailing text by using a robust loader
+                content_json = None
+                try:
+                    content_json = json.loads(clean_content)
+                except json.JSONDecodeError:
+                    # Try to find a JSON object at the start of the string
+                    # This handles "Extra data" by ignoring it for the initial attempt
+                    match = re.search(r"^\s*(\{[\s\S]*?\}|\[[\s\S]*?\])", clean_content)
+                    if match:
+                        try:
+                            content_json = json.loads(match.group(1))
+                        except json.JSONDecodeError:
+                            pass
+
+                if isinstance(content_json, dict):
+                    args.update(content_json)
+                elif content_json is not None:
+                    # If it's a simple value and we don't have a main arg yet
+                    if "content" not in args and name == "write_file":
+                        args["content"] = clean_content
+                    elif "command" not in args and name == "exec":
+                        args["command"] = clean_content
+                    else:
+                        args["_content"] = clean_content
+                else:
+                    # Re-raise to trigger the fallback logic below
+                    raise json.JSONDecodeError("Not valid JSON", clean_content, 0)
+            except json.JSONDecodeError:
+                # Not JSON, treat as raw content for appropriate tools
+                if clean_content:
+                    if "content" not in args and name == "write_file":
+                        args["content"] = clean_content
+                    elif "command" not in args and name == "exec":
+                        args["command"] = clean_content
+                    elif "path" not in args and name in ("read_file", "list_dir"):
+                        args["path"] = clean_content
+                    else:
+                        # Check for key: value pairs in content
+                        kv_match = re.match(r"^(\w+)\s*:\s*(.*)$", clean_content, re.MULTILINE)
+                        if kv_match:
+                            args[kv_match.group(1)] = kv_match.group(2).strip()
+                        else:
+                            args["_content"] = clean_content
+
+        if not args and not content:
+            # If still no args, maybe it was a simple tag without attributes or content
+            return
+
+        tool_calls.append(
+            {
+                "id": call_id,
+                "type": "function",
+                "function": {
+                    "name": name,
+                    "arguments": json.dumps(args, ensure_ascii=False),
+                },
+            }
+        )
+
+    def _matches(self, command: str, pattern: str) -> bool:
         """
-        Register subagent spawning tool.
+        Check if command matches a pattern.
 
-        Priority:
-        1. ZMQ-based SpawnSubagentTool (if ZMQ enabled) - non-blocking, with status tracking
-        2. Fallback to old SpawnTool (if no ZMQ) - local asyncio tasks
+        Supports:
+        - Exact match: "git push"
+        - Regex: "^git push.*gamma$"
+        - Wildcard: "git push *gamma*" (converts to regex)
+        - Block all: "*" matches everything
 
         Args:
-            subagent_manager: The SubagentManager for fallback (old spawn)
-            zmq_manager: The ZMQManager for ZMQ-based spawning (preferred)
+            command: The command to check.
+            pattern: Pattern to match against (exact, regex, or wildcard).
+
+        Returns:
+            True if command matches pattern.
         """
-        # Use ZMQ-based spawn tool if available (Task #69)
-        if zmq_manager and zmq_manager.enabled:
-            spawn_tool = SpawnSubagentTool(zmq_manager=zmq_manager)
-            self.registry.register(spawn_tool)
-            logma.info("ZMQ-based SpawnSubagentTool registered (non-blocking)")
-        else:
-            # Fallback to old spawn tool
-            self.registry.register(SpawnTool(manager=subagent_manager))
-            logma.info("Fallback: old SpawnTool registered (local asyncio)")
+        # Wildcard: match everything (block all)
+        if pattern == "*":
+            return True
 
-    def _register_subagent_bus_tools(self, zmq_manager: Any) -> None:
-        """Register SubagentBus management tools."""
-        if not zmq_manager:
-            return
+        # Exact match
+        if pattern == command:
+            return True
 
-        from xskillaber.tools.subagent.subagent_bus import (
-            SubagentStatusTool,
-            ListSubagentsTool,
-            KillSubagentTool,
-            SubagentCompletionTool,
+        # Regex (starts with ^ or ends with $)
+        if pattern.startswith("^") or pattern.endswith("$"):
+            try:
+                return bool(re.search(pattern, command))
+            except re.error:
+                logma.warning(f"Invalid regex pattern: {pattern}")
+                return False
+
+        # Wildcard pattern (contains *)
+        if "*" in pattern:
+            # Convert glob to regex: git *push* → ^git .*push.*$
+            regex_pattern = "^" + pattern.replace(".", r"\.").replace("*", ".*") + "$"
+            try:
+                return bool(re.search(regex_pattern, command))
+            except re.error:
+                logma.warning(f"Invalid wildcard pattern: {pattern}")
+                return False
+
+        # Try as regex anyway (in case user put regex without anchors)
+        try:
+            return bool(re.search(pattern, command))
+        except re.error:
+            return False
+
+    # def _register_filesystem_tools(self) -> None:
+    #     """Register filesystem tools (read, write, edit, list)."""
+    #     allowed_dir = self.workspace if self.restrict_to_workspace else None
+    #     for cls in (ReadFileTool, WriteFileTool, EditFileTool, ListDirTool):
+    #         self.registry.register(cls(workspace=self.workspace, allowed_dir=allowed_dir))
+    #
+    # def _register_exec_tool(self) -> None:
+    #     """Register shell execution tool."""
+    #     exec_config = self.exec_config or ExecToolConfig()
+    #     self.registry.register(
+    #         ExecTool(
+    #             working_dir=str(self.workspace),
+    #             timeout=exec_config.timeout,
+    #             restrict_to_workspace=self.restrict_to_workspace,
+    #         )
+    #     )
+    #
+    # def _register_glain_tool(self) -> None:
+    #     """Register Glain knowledge base tool."""
+    #     from xskillaber.utils.config import GlainConfig
+    #
+    #     glain_config = self.glain_config or GlainConfig()
+    #     if not glain_config.enabled:
+    #         return
+    #
+    #     glain_kwargs: dict = {
+    #         "db_path": str(self.workspace / glain_config.db_path),
+    #         "device": glain_config.device,
+    #         "model_name": glain_config.model_name,
+    #         "use_hybrid": glain_config.use_hybrid,
+    #         "use_overlay": glain_config.use_overlay,
+    #     }
+    #
+    #     # Setup Neo4j if configured
+    #     if self.neo4j_config and self.neo4j_config.enabled:
+    #         os.environ["NEO4J_URI"] = "bolt://192.168.1.67:7687"
+    #         os.environ["NEO4J_USERNAME"] = "neo4j"
+    #         os.environ["NEO4J_PASSWORD"] = "arthr-neo4j"
+    #
+    #     self.registry.register(GlainTool(**glain_kwargs))
+    #
+    # def _register_axn_tool(self, axn_config: "AxnConfig | None") -> None:
+    #     """Register AXN task management tool if configured."""
+    #     if not axn_config or not axn_config.enabled:
+    #         return
+    #
+    #     task_dirs = axn_config.task_dirs or [str(self.workspace / "zz-work_")]
+    #     glain_tool = self.registry.get("glain")
+    #     mindot_tool = self.registry.get("mindot")
+    #     self.registry.register(
+    #         AxnTool(
+    #             task_dirs=task_dirs,
+    #             glain_tool=glain_tool,
+    #             mindot_tool=mindot_tool,
+    #             workspace=self.workspace,
+    #         )
+    #     )
+    #     logma.info("Axn task management integrated")
+    #
+    # def _register_wiggum_tools(
+    #     self,
+    #     wiggum_config: "WiggumConfig | None",
+    #     provider: "LLMConfig | None",
+    # ) -> None:
+    #     """Register Wiggum and WiggumClock tools if configured."""
+    #     if not wiggum_config or not wiggum_config.enabled:
+    #         return
+    #
+    #     axn_tool = self.registry.get("taskaxn")
+    #     telegram_tool = self.registry.get("telegram")
+    #     glain_tool = self.registry.get("glain")
+    #
+    #     wiggum_tool = WiggumTool(
+    #         workspace=self.workspace,
+    #         max_iterations=wiggum_config.max_iterations,
+    #         model=wiggum_config.model,
+    #         llm_provider=provider,
+    #         glain_tool=glain_tool,
+    #         axn_tool=axn_tool,
+    #         telegram_tool=telegram_tool,
+    #     )
+    #     self.registry.register(wiggum_tool)
+    #     logma.info("Wiggum code development loop integrated with provider, Glain, AXN, and Telegram")
+    #
+    #     # Integrate WiggumClock (Task Decomposition)
+    #     mindot_tool = self.registry.get("mindot")
+    #     self.registry.register(WiggumClockTool(mindot_tool=mindot_tool, glain_tool=glain_tool))
+    #     logma.info("WiggumClock (wigumclock) task decomposition integrated")
+    #
+    # def _register_mindot_tool(self, mindot_config: "MindotConfig | None") -> None:
+    #     """Register MindOT decision engine tool if configured."""
+    #     from mindot import xskillaber as mindot
+    #
+    #     if hasattr(mindot, "MindOTTool"):
+    #         self.registry.register(mindot.MindOTTool())
+    #         logma.info("MindOT decision engine integrated")
+    #     else:
+    #         logma.warning("MindOT module found but MindOTTool is missing")
+    #
+    # def _register_web_tools(self) -> None:
+    #     """Register web search and fetch tools."""
+    #     self.registry.register(WebSearchTool(api_key=self.brave_api_key))
+    #     self.registry.register(WebFetchTool())
+    #
+    # def _register_message_tool(self, send_callback: Any) -> None:
+    #     """Register message sending tool."""
+    #     self.registry.register(MessageTool(send_callback=send_callback))
+    #
+    # def _register_spawn_tool(self, subagent_manager: Any, zmq_manager: Any = None) -> None:
+    #     """
+    #     Register subagent spawning tool.
+    #
+    #     Priority:
+    #     1. ZMQ-based SpawnSubagentTool (if ZMQ enabled) - non-blocking, with status tracking
+    #     2. Fallback to old SpawnTool (if no ZMQ) - local asyncio tasks
+    #
+    #     Args:
+    #         subagent_manager: The SubagentManager for fallback (old spawn)
+    #         zmq_manager: The ZMQManager for ZMQ-based spawning (preferred)
+    #     """
+    #     # Use ZMQ-based spawn tool if available (Task #69)
+    #     if zmq_manager and zmq_manager.enabled:
+    #         spawn_tool = SpawnSubagentTool(zmq_manager=zmq_manager)
+    #         self.registry.register(spawn_tool)
+    #         logma.info("ZMQ-based SpawnSubagentTool registered (non-blocking)")
+    #     else:
+    #         # Fallback to old spawn tool
+    #         self.registry.register(SpawnTool(manager=subagent_manager))
+    #         logma.info("Fallback: old SpawnTool registered (local asyncio)")
+    #
+    # def _register_subagent_bus_tools(self, zmq_manager: Any) -> None:
+    #     """Register SubagentBus management tools."""
+    #     if not zmq_manager:
+    #         return
+    #
+    #     from xskillaber.tools.subagent.subagent_bus import (
+    #         SubagentStatusTool,
+    #         ListSubagentsTool,
+    #         KillSubagentTool,
+    #         SubagentCompletionTool,
+    #     )
+    #     from xskillaber.tools.subagent.subagent_bus_extended import SubagentBusStatusReportTool
+    #
+    #     self.registry.register(SubagentStatusTool(zmq_manager=zmq_manager))
+    #     self.registry.register(ListSubagentsTool(zmq_manager=zmq_manager))
+    #     self.registry.register(KillSubagentTool(zmq_manager=zmq_manager))
+    #     self.registry.register(SubagentCompletionTool(zmq_manager=zmq_manager))
+    #
+    #     # Register extended status report tool (Task #71)
+    #     # This requires an AgentLoop reference which we might not have yet
+    #     # It's better to register it and set the context later or pass it if available
+    #     status_report_tool = SubagentBusStatusReportTool()
+    #     self.registry.register(status_report_tool)
+    #
+    #     logma.info("SubagentBus management tools registered including ogma protocols status reporting")
+    #
+    # def _register_experience_tool(self, experiences_store: Any) -> None:
+    #     """Register experience/learning tool."""
+    #     self.registry.register(ExperienceTool(experiences_store))
+    #
+    # def _register_cron_tool(self, cron_service: "CronService | None") -> None:
+    #     """Register cron scheduling tool if available."""
+    #     if cron_service:
+    #         self.registry.register(CronTool(cron_service))
+    #
+    # def _register_pycurity_tool(self) -> None:
+    #     """Register pycurity security utility tool."""
+    #     self.registry.register(PycurityTool(workspace=self.workspace.parent))
+    #     logma.info("Pycurity security tool registered")
+    #
+    # def _register_dalphin_tool(self) -> None:
+    #     """Register Dalphin DevOps & environment-awareness tool."""
+    #     self.registry.register(DalphinTool(workspace=self.workspace))
+    #     logma.info("Dalphin DevOps tool registered")
+    #
+    # def _register_process_status_tool(self, process_manager: Any) -> None:
+    #     """Register process status tool for long-running processes."""
+    #     if not process_manager:
+    #         return
+    #
+    #     from xskillaber.tools.system.process_status import ProcessStatusTool
+    #
+    #     self.registry.register(ProcessStatusTool(process_manager=process_manager))
+    #     logma.info("ProcessStatusTool registered")
+    #
+    # def _register_sandstone_tool(self, sandstone_manager: Any) -> None:
+    #     """Register Sandstone health check tool (Task P2-1)."""
+    #     if not sandstone_manager:
+    #         return
+    #
+    #     self.registry.register(SandstoneHealthTool(sandstone_manager=sandstone_manager))
+    #     logma.info("SandstoneHealthTool registered")
+    #
+    # def _register_titan_tool(self) -> None:
+    #     """Register Titan container management tool."""
+    #     self.registry.register(TitanTool())
+    #     logma.info("Titan container management tool registered")
+    #
+    # def _register_sasquatch_tool(self) -> None:
+    #     """Register Sasquatch package distribution tool."""
+    #     self.registry.register(SasquatchTool(workspace=self.workspace))
+    #     logma.info("Sasquatch package distribution tool registered")
+
+    def _strip_frontmatter(self, content: str) -> str:
+        """Remove YAML frontmatter from markdown content."""
+        if content.startswith("---"):
+            match = re.match(r"^---\n.*?\n---\n", content, re.DOTALL)
+            if match:
+                return content[match.end() :].strip()
+        return content
+
+    @staticmethod
+    def _strip_think(text: str | None) -> str | None:
+        """Remove <think,…</think,> blocks and tool call tags from content."""
+        if not text:
+            return None
+        # Remove reasoning blocks
+        text = re.sub(r"<\|?assistant\|?>", "", text)
+        text = re.sub(r"<think[\s\S]*?</think,?>", "", text)
+
+        # Remove tool call tags (including unclosed or malformed ones)
+        # 1. Standard tags: <tool_call name="...">...</tool_call>
+        text = re.sub(r'<tool_call name="[^"]*"[\s\S]*?(?:</tool_call>|/>|$)', "", text)
+
+        # 2. Minimax tags: <minimax:tool_call>...</minimax:tool_call>
+        text = re.sub(r"<(?:minimax:)?tool_call[\s\S]*?(?:</(?:minimax:)?tool_call>|$)", "", text)
+
+        # 3. Tool name as tag: <write_file ... /> or <write_file ...>...</write_file>
+        # This covers common tool names but avoids standard HTML-like tags if possible
+        # For simplicity and coverage, we match tags that look like tool names
+        tool_names_re = r"(?:write_file|read_file|exec|list_dir|edit_file|glain|mindot|wiggumhammer|web_search|mcp_\w+)"
+        # Handle tags with content: <tag>content</tag> -> remove everything
+        text = re.sub(
+            rf"<{tool_names_re}\b[^>]*?>[\s\S]*?</{tool_names_re}>",
+            "",
+            text,
         )
-        from xskillaber.tools.subagent.subagent_bus_extended import SubagentBusStatusReportTool
+        # Handle self-closing or unclosed tags: <tag ... /> or <tag ...> (if no closing tag found)
+        # We need to be careful not to match too much if the tag is unclosed.
+        # If it's a self-closing tag <tag ... />, we can safely remove it.
+        # Improved: match attributes correctly to avoid stopping at > inside quotes.
+        text = re.sub(
+            rf"<{tool_names_re}\b(?:\s+\w+=\"[^\"]*\")*\s*/>",
+            "",
+            text,
+        )
+        # If it's an unclosed tag <tag ...> (no /> and no closing tag found by previous sub),
+        # we try to match <tag ... > but handle quotes.
+        text = re.sub(
+            rf"<{tool_names_re}\b(?:\s+\w+=\"[^\"]*\")*\s*>",
+            "",
+            text,
+        )
+        # Final fallback for really broken tags like <exec command="... (no closing >)
+        text = re.sub(
+            rf"<{tool_names_re}\b(?:\s+\w+=\"[^\"]*\")*\s*$",
+            "",
+            text,
+        )
+        # Final cleanup for any leftover closing tags
+        text = re.sub(
+            rf"</{tool_names_re}>",
+            "",
+            text,
+        )
 
-        self.registry.register(SubagentStatusTool(zmq_manager=zmq_manager))
-        self.registry.register(ListSubagentsTool(zmq_manager=zmq_manager))
-        self.registry.register(KillSubagentTool(zmq_manager=zmq_manager))
-        self.registry.register(SubagentCompletionTool(zmq_manager=zmq_manager))
+        # 4. Tool results: <tool_result name="...">...</tool_result>
+        text = re.sub(r'<tool_result name="[\s\S]*?(?:</tool_result>|/>|$)', "", text)
 
-        # Register extended status report tool (Task #71)
-        # This requires an AgentLoop reference which we might not have yet
-        # It's better to register it and set the context later or pass it if available
-        status_report_tool = SubagentBusStatusReportTool()
-        self.registry.register(status_report_tool)
+        # Remove minimax internal tags that might remain if the outer tag was malformed
+        text = re.sub(r"</?(?:parameter|invoke|minimax:tool_call|tool_call).*?>", "", text)
 
-        logma.info("SubagentBus management tools registered including ogma protocols status reporting")
+        # Remove JSON tool call blocks (e.g., {"tool": "...", "args": {...}})
+        # Handle cases where multiple JSON blocks are separated by whitespace or newlines
+        text = re.sub(r'\{\s*"tool":\s*"[^"]*",\s*"args":\s*\{[\s\S]*?\}\s*\}', "", text)
 
-    def _register_experience_tool(self, experiences_store: Any) -> None:
-        """Register experience/learning tool."""
-        self.registry.register(ExperienceTool(experiences_store))
+        return text.strip() or None
 
-    def _register_cron_tool(self, cron_service: "CronService | None") -> None:
-        """Register cron scheduling tool if available."""
-        if cron_service:
-            self.registry.register(CronTool(cron_service))
+    def _is_redundant_tool_call(self, messages: list[dict], name: str, args: dict) -> bool:
+        """Check if the same tool call with same args was just made."""
+        return self.redundancy_checker.is_redundant(messages, name, args)
 
-    def _register_pycurity_tool(self) -> None:
-        """Register pycurity security utility tool."""
-        self.registry.register(PycurityTool(workspace=self.workspace.parent))
-        logma.info("Pycurity security tool registered")
+    async def _connect_mcp(self) -> None:
+        """Connect to configured MCP servers (one-time, lazy)."""
+        await self.mcp_manager.connect(self.tools)
 
-    def _register_dalphin_tool(self) -> None:
-        """Register Dalphin DevOps & environment-awareness tool."""
-        self.registry.register(DalphinTool(workspace=self.workspace))
-        logma.info("Dalphin DevOps tool registered")
+    async def close_mcp(self) -> None:
+        """Close MCP connections."""
+        await self.mcp_manager.disconnect()
 
-    def _register_process_status_tool(self, process_manager: Any) -> None:
-        """Register process status tool for long-running processes."""
-        if not process_manager:
-            return
+    def _parse_metadata(self, raw: str) -> dict:
+        """Parse skill metadata JSON from frontmatter."""
+        try:
+            data = json.loads(raw)
+            return data.get("ladyol", data.get("senbot", {})) if isinstance(data, dict) else {}
+        except (json.JSONDecodeError, TypeError):
+            return {}
 
-        from xskillaber.tools.system.process_status import ProcessStatusTool
-
-        self.registry.register(ProcessStatusTool(process_manager=process_manager))
-        logma.info("ProcessStatusTool registered")
-
-    def _register_sandstone_tool(self, sandstone_manager: Any) -> None:
-        """Register Sandstone health check tool (Task P2-1)."""
-        if not sandstone_manager:
-            return
-
-        self.registry.register(SandstoneHealthTool(sandstone_manager=sandstone_manager))
-        logma.info("SandstoneHealthTool registered")
-
-    def _register_titan_tool(self) -> None:
-        """Register Titan container management tool."""
-        self.registry.register(TitanTool())
-        logma.info("Titan container management tool registered")
-
-    def _register_sasquatch_tool(self) -> None:
-        """Register Sasquatch package distribution tool."""
-        self.registry.register(SasquatchTool(workspace=self.workspace))
-        logma.info("Sasquatch package distribution tool registered")
-
-    async def execute(self, name: str, params: dict[str, Any]) -> str:
-        """Delegate tool execution to the registry."""
-        return await self.registry.execute(name, params)
-
-    def set_tool_context(self, channel: str, chat_id: str, message_id: str | None = None) -> None:
-        """Update context for all tools that need routing info."""
-        if message_tool := self.registry.get("message"):
-            if isinstance(message_tool, MessageTool):
-                message_tool.set_context(channel, chat_id, message_id)
-
-        # Support both old SpawnTool and new ZMQ-based SpawnSubagentTool
-        if spawn_tool := self.registry.get("spawn"):
-            if isinstance(spawn_tool, SpawnTool):
-                spawn_tool.set_context(channel, chat_id)
-            # Import ZMQ spawn tool type check
-            from xskillaber.tools.subagent.spawn_zmq import SpawnSubagentTool
-
-            if isinstance(spawn_tool, SpawnSubagentTool):
-                spawn_tool.set_context(channel, chat_id)
-
-        if cron_tool := self.registry.get("cron"):
-            if isinstance(cron_tool, CronTool):
-                cron_tool.set_context(channel, chat_id)
-
-        # Update SubagentBusStatusReportTool with agent loop reference
-        if status_report_tool := self.registry.get("subagent_bus_status_report"):
-            from xskillaber.tools.subagent.subagent_bus_extended import (
-                SubagentBusStatusReportTool,
-            )
-
-            if isinstance(status_report_tool, SubagentBusStatusReportTool):
-                # Try to find agent loop in parent caller or rely on lazy set if available
-                pass
+        self.tool_executor = ToolExecutor(
+            tools=self.tool_manager,
+            error_handler=self.error_handler,
+            wiggum_manager=self.wiggum_manager,
+        )
+        self.redundancy_checker = RedundancyChecker()
+        logma.info(f"Memory Consolidation Manager with config: {self.memory_window}")
+        # Memory consolidation manager
+        self.memory_consolidation = MemoryConsolidationManager(
+            memory=self.memory,
+            provider=provider,
+            model=self.model,
+            memory_window=self.memory_window,
+            consolidation_timeout=float(self.llm_timeout) if self.llm_timeout else 60.0,
+        )
 
 
 # ====================================================================================================================||
