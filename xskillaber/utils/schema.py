@@ -15,6 +15,8 @@
 # ======================================Standard Library Modules======================================================||
 from os.path import abspath, dirname, join
 import datetime as dt
+from dataclasses import dataclass
+from typing import Any
 
 # ======================================3rd Party Library Modules=====================================================||
 
@@ -28,7 +30,7 @@ log = True
 logma = Logma(__name__)
 
 # ====================================================================================================================||
-pxcfg = join(here, "../_data_", ".yaml")
+pxcfg = join(here, "_data_", "schema.yaml")
 
 
 @dataclass

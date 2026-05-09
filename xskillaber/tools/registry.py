@@ -1,13 +1,39 @@
+# @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@||
 """
-Tool registry for dynamic tool management.
-
-Provides a registry for registering, unregistering, and executing tools.
-Supports both async and sync tools.
+---
+<(META)>:
+    docid:
+    name:
+    description: >
+        Tool registry for dynamic tool management.
+    Provides a registry for registering, unregistering, and executing tools.
+    Supports both async and sync tools.
+    version: 0.0.0.0.0.0
+    authority: filesystem
+    security: seclvl2
+    <(WT)>: -32
 """
 
+# -*- coding: utf-8 -*
+# ======================================Standard Library Modules======================================================||
+from os.path import abspath, dirname, join
+import datetime as dt
 from typing import Any, Callable, Optional
+
+# ======================================3rd Party Library Modules=====================================================||
+
+# ======================================Solutions Brewer Library Modules==============================================||
+from kahndor import kahndor
+from kahndor.logma import Logma
 from xskillaber.tools.base import Tool, FunctionTool
-from xskillaber.shadow import get_shadow_tool
+
+# ====================================================================================================================||
+here = join(dirname(__file__), "")  # ||
+log = True
+logma = Logma(__name__)
+
+# ====================================================================================================================||
+pxcfg = join(here, "_data_", ".yaml")
 
 
 class ToolRegistry:
@@ -26,7 +52,7 @@ class ToolRegistry:
             agent_name: Name of the agent using the registry.
         """
         self._tools: dict[str, Tool] = {}
-        self._shadow = get_shadow_tool(config=shadow_config) if shadow_config else None
+        self._shadow = shadow_config if shadow_config else None
         self._agent_name = agent_name
 
     def register(self, tool: Tool) -> None:
@@ -139,3 +165,8 @@ class ToolRegistry:
 
     def __contains__(self, name: str) -> bool:
         return name in self._tools
+
+
+# ====================================================================================================================||
+
+# @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@||

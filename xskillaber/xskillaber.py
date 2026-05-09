@@ -31,10 +31,11 @@ import asyncio
 # ======================================Solutions Brewer Library Modules==============================================||
 from kahndor import kahndor
 from kahndor.logma import Logma
-from glain.glain import ContextEngine
+from glain.glain import Glain
 from xskillaber.utils.schema import ShadowRule, ToolCallRequest, ToolResult, ShadowResult
 from xskillaber.tools.tools import ToolCallParser, RedundancyChecker, ToolExecutor
 from xskillaber.mcp.mcp import MCPManager
+from xskillaber.utils.errors import ErrorHandler
 
 # ====================================================================================================================||
 here = join(dirname(__file__), "")  # ||
@@ -140,10 +141,10 @@ class Xskillaber:
         self._glain_indexed_hashes: dict[str, str] = {}  # Track what's indexed
         self._agent_name: Optional[str] = None
         self._mode = "BLACKSHADOW"
-        self.tool_executor = ToolExecutor(tools=self.tool_manager, error_handler=self.error_handler)
+        self.error_handler = ErrorHandler()
+        self.tool_executor = ToolExecutor(tools=self, error_handler=self.error_handler)
         self.redundancy_checker = RedundancyChecker()
-        logma.info(f"Memory Consolidation Manager with config: {self.memory_window}")
-        logma.info("Indexing skills to Glain for contextual search...")
+        self.registry = []
 
     @classmethod
     def policy_init(cls, policy: Dict):
@@ -381,7 +382,7 @@ class Xskillaber:
         """
         # Initialize Glain
         glain_db_path = self.glain_config.db_path or (self.workspace.parent / "glain.db")
-        glain = ContextEngine(db_path=str(glain_db_path))
+        glain = Glain(db_path=str(glain_db_path))
 
         # Get all skills
         skills = self.list_skills(filter_unavailable=False)
@@ -740,7 +741,7 @@ class Xskillaber:
                 raise ImportError("Glain not enabled")
             # Initialize Glain
             glain_db_path = self.glain_config.db_path or (self.workspace.parent / "glain.db")
-            glain = ContextEngine(db_path=str(glain_db_path))
+            glain = Glain(db_path=str(glain_db_path))
 
             # Query Glain for skills
             results = glain.query(
@@ -854,13 +855,13 @@ class Xskillaber:
     def _cache_summary_to_glain(self, summary: str) -> None:
         """Cache skills summary to Glain."""
         try:
-            from glain import ContextEngine
+            from glain import Glain
 
             if not self.glain_config or not self.glain_config.enabled:
                 return
 
             glain_db_path = self.glain_config.db_path or (self.workspace.parent / "glain.db")
-            glain = ContextEngine(db_path=str(glain_db_path))
+            glain = Glain(db_path=str(glain_db_path))
 
             glain.add_context(
                 text=summary,
@@ -1090,13 +1091,13 @@ class Xskillaber:
     def _get_summary_from_glain(self) -> Optional[str]:
         """Get cached skills summary from Glain."""
         try:
-            from glain import ContextEngine
+            from glain import Glain
 
             if not self.glain_config or not self.glain_config.enabled:
                 return None
 
             glain_db_path = self.glain_config.db_path or (self.workspace.parent / "glain.db")
-            glain = ContextEngine(db_path=str(glain_db_path))
+            glain = Glain(db_path=str(glain_db_path))
 
             results = glain.query(
                 query_text="skills summary",
@@ -1133,13 +1134,13 @@ class Xskillaber:
     def _load_skill_from_glain(self, name: str) -> Optional[str]:
         """Load skill content from Glain if available."""
         try:
-            from glain import ContextEngine
+            from glain import Glain
 
             if not self.glain_config or not self.glain_config.enabled:
                 return None
 
             glain_db_path = self.glain_config.db_path or (self.workspace.parent / "glain.db")
-            glain = ContextEngine(db_path=str(glain_db_path))
+            glain = Glain(db_path=str(glain_db_path))
 
             results = glain.query(
                 query_text=f"skill {name}",
