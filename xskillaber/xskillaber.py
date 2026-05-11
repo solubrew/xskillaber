@@ -134,6 +134,7 @@ class Xskillaber:
         self.workspace_skills = workspace / "skills"
         self.builtin_skills = builtin_skills_dir
         self.memory_manager = memory_manager
+        self.mcp_manager = MCPManager(self.memory_manager)
         self._cache_skills: Optional[list[dict[str, str]]] = None
         self._cache_metadata: dict[str, dict] = {}
         self._cache_summary: Optional[str] = None
@@ -770,29 +771,26 @@ class Xskillaber:
             logma.error(f"Failed to query skills from Glain: {e}")
             return self.get_always_skills()
 
-    def register_default_tools(
-        self,
-        provider: "LLMProvider | None" = None,
-    ) -> None:
+    def register_default_tools(self, tools=None) -> None:
         """Register the default set of tools."""
-        self._register_filesystem_tools()
-        self._register_exec_tool()
-        self._register_glain_tool()
-        self._register_axn_tool(axn_config)
-        self._register_wiggum_tools(wiggum_config, provider)
-        self._register_mindot_tool(mindot_config)
-        self._register_web_tools()
-        self._register_message_tool(send_callback)
-        self._register_spawn_tool(subagent_manager, zmq_manager)  # Pass zmq_manager for ZMQ-based spawn
-        self._register_subagent_bus_tools(zmq_manager)
-        self._register_experience_tool(experiences_store)
-        self._register_cron_tool(cron_service)
-        self._register_process_status_tool(process_manager)
-        self._register_sandstone_tool(sandstone_manager)
-        self._register_pycurity_tool()
-        self._register_dalphin_tool()
-        self._register_titan_tool()
-        self._register_sasquatch_tool()
+        # self._register_filesystem_tools()
+        # self._register_exec_tool()
+        # self._register_glain_tool()
+        # self._register_axn_tool(axn_config)
+        # self._register_wiggum_tools(wiggum_config, provider)
+        # self._register_mindot_tool(mindot_config)
+        # self._register_web_tools()
+        # self._register_message_tool(send_callback)
+        # self._register_spawn_tool(subagent_manager, zmq_manager)  # Pass zmq_manager for ZMQ-based spawn
+        # self._register_subagent_bus_tools(zmq_manager)
+        # self._register_experience_tool(experiences_store)
+        # self._register_cron_tool(cron_service)
+        # self._register_process_status_tool(process_manager)
+        # self._register_sandstone_tool(sandstone_manager)
+        # self._register_pycurity_tool()
+        # self._register_dalphin_tool()
+        # self._register_titan_tool()
+        # self._register_sasquatch_tool()
 
     def reload(self) -> None:
         """Reload configuration (standalone mode only)."""
@@ -1176,6 +1174,55 @@ class Xskillaber:
         self._agent_name = config.get("agent", self.STANDALONE_AGENT_NAME)
         logma.info(f"Loaded standalone shadow rules: {list(self._rules.keys())}, mode: {self._mode}")
 
+    def _matches(self, command: str, pattern: str) -> bool:
+        """
+        Check if command matches a pattern.
+
+        Supports:
+        - Exact match: "git push"
+        - Regex: "^git push.*gamma$"
+        - Wildcard: "git push *gamma*" (converts to regex)
+        - Block all: "*" matches everything
+
+        Args:
+            command: The command to check.
+            pattern: Pattern to match against (exact, regex, or wildcard).
+
+        Returns:
+            True if command matches pattern.
+        """
+        # Wildcard: match everything (block all)
+        if pattern == "*":
+            return True
+
+        # Exact match
+        if pattern == command:
+            return True
+
+        # Regex (starts with ^ or ends with $)
+        if pattern.startswith("^") or pattern.endswith("$"):
+            try:
+                return bool(re.search(pattern, command))
+            except re.error:
+                logma.warning(f"Invalid regex pattern: {pattern}")
+                return False
+
+        # Wildcard pattern (contains *)
+        if "*" in pattern:
+            # Convert glob to regex: git *push* → ^git .*push.*$
+            regex_pattern = "^" + pattern.replace(".", r"\.").replace("*", ".*") + "$"
+            try:
+                return bool(re.search(regex_pattern, command))
+            except re.error:
+                logma.warning(f"Invalid wildcard pattern: {pattern}")
+                return False
+
+        # Try as regex anyway (in case user put regex without anchors)
+        try:
+            return bool(re.search(pattern, command))
+        except re.error:
+            return False
+
     def _parse_xml_tags(self, text: str) -> list[dict[str, Any]]:
         """Parse XML-style tool calls (both <tool_call name="..."> and <tool_name ...>)."""
         tool_calls = []
@@ -1480,54 +1527,9 @@ class Xskillaber:
             }
         )
 
-    def _matches(self, command: str, pattern: str) -> bool:
-        """
-        Check if command matches a pattern.
-
-        Supports:
-        - Exact match: "git push"
-        - Regex: "^git push.*gamma$"
-        - Wildcard: "git push *gamma*" (converts to regex)
-        - Block all: "*" matches everything
-
-        Args:
-            command: The command to check.
-            pattern: Pattern to match against (exact, regex, or wildcard).
-
-        Returns:
-            True if command matches pattern.
-        """
-        # Wildcard: match everything (block all)
-        if pattern == "*":
-            return True
-
-        # Exact match
-        if pattern == command:
-            return True
-
-        # Regex (starts with ^ or ends with $)
-        if pattern.startswith("^") or pattern.endswith("$"):
-            try:
-                return bool(re.search(pattern, command))
-            except re.error:
-                logma.warning(f"Invalid regex pattern: {pattern}")
-                return False
-
-        # Wildcard pattern (contains *)
-        if "*" in pattern:
-            # Convert glob to regex: git *push* → ^git .*push.*$
-            regex_pattern = "^" + pattern.replace(".", r"\.").replace("*", ".*") + "$"
-            try:
-                return bool(re.search(regex_pattern, command))
-            except re.error:
-                logma.warning(f"Invalid wildcard pattern: {pattern}")
-                return False
-
-        # Try as regex anyway (in case user put regex without anchors)
-        try:
-            return bool(re.search(pattern, command))
-        except re.error:
-            return False
+    def _register(self, tool):
+        """"""
+        self.registry.register(tool)
 
     # def _register_filesystem_tools(self) -> None:
     #     """Register filesystem tools (read, write, edit, list)."""

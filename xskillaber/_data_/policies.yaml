@@ -1,7 +1,13 @@
 Policy:
+  description:
+    Policy template for defining agent policies.
+  max_tools: 50
+  risk_level: 0
+  strict: False
   template:
     description:
     type: <[type]> #Default "execution"
+    risk_level: <[risk_level]>
     strict: <[strict]> #Default False - controls whether policy is additive or not
     max_tools: <[max_tools]> #Default 50
     whitelist: <[whitelist]> #True
@@ -9,24 +15,29 @@ Policy:
       - name:
         description:
         parameters:
-AnalysisAgentPolicy:
+  tools:
+    - name: ReadTool
+      description:
+  type:
+  whitelist:
+ActionableAgentPolicy:
   description: >
     Policy for analysis agents, allowing access to analysis tools.
   type:
+  risk_level: 10
+  strict: False
   max_tools:
   whitelist: True
   tools:
-    - name: shell
+    - name: ShellTool
       cmd: "bash"
       shadow:
         - rm -r *
         - sudo
-    - name: python
+    - name: PythonTool
       cmd: "python"
-    - name: pip
-      cmd: "pip"
-    - name: uv
-      cmd: "uv"
+    - name: WriteTool
+      cmd: "echo"
 ExecutionAgentPolicy:
   description: >
     Policy for execution agents, allowing access to execution tools.

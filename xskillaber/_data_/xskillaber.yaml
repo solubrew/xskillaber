@@ -18,3 +18,40 @@ Xskillaber:
       Skills with available="false" need dependencies installed first - you can try installing them with apt/brew.
   
       <[skills_summary]>
+  tools:
+    CommunicationTool:
+      description: Send and receive messages
+    CronTool:
+      description: Schedule tasks
+    DalphinTool:
+      description: Manage and monitor processes
+    EditFileTool:
+      description: Edit a file
+    ExecuteTool:
+      description: Execute a command
+    ListDirTool:
+      description: List files in a directory
+    MindOT:
+      description: make decisions using probabilistic models
+    ProcessStatusTool:
+      description: Check the status of a process
+    PycurityKeyTool:
+      description: Store and retrieve secrets
+    ReadFileTool:
+      description: Read a file
+    SasquatchTool:
+      description: Analyze Python packages for release, including security vulnerabilities
+    ShieldfaceTool:
+      description: verify package approval for installation
+    SubAgentTool:
+      description: Spawn a new subagent
+    TaskAXNTool:
+      description: Create, edit Task Object
+    TitanTool:
+      description: Control Containers and Remote Systems
+    WebTool:
+      description: Make HTTP requests
+    WiggumClockTool:
+      description: Break Down tasks into actionable steps
+    WriteFileTool:
+      description: Write a file
