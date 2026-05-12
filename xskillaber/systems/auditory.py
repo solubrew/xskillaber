@@ -37,12 +37,15 @@ pxcfg = join(here, "_data_", ".yaml")
 class AuditorySystem(System):
     """"""
 
+    MODES = {"listen", "record", "respond"}
+
     def __init__(self, name: str, **kwargs):
         """"""
         super().__init__(name, **kwargs)
         self.provider = None
         self.audio_capture = None
         self.audio_playback = None
+        self.mode = "listen"
         self.thunderclap = Thunderclap()
 
     def _connect_provider(self, provider):
@@ -55,17 +58,21 @@ class AuditorySystem(System):
     def _connect_playback_tool(self):
         self.audio_playback = AudioPlaybackTool()
 
-    def listen(self):
+    async def listen(self):
         """"""
+        if not self.audio_capture:
+            raise RuntimeError("Audio capture not connected. Call _connect_capture_tool() first.")
         input_message = self.transcribe(self.audio_capture.record())
         return input_message
 
     async def run(self):
         input_message = await self.listen()
-        self.speak(self._get_response(input_message))
+        self.speak(await self._get_response(input_message))
 
     def speak(self, response: str, **kwargs):
         """"""
+        if not self.audio_playback:
+            raise RuntimeError("Audio playback not connected. Call _connect_playback_tool() first.")
         self.audio_playback.play(response, **kwargs)
 
     def transcribe(self, audio_file: str, **kwargs):
@@ -80,11 +87,14 @@ class AuditorySystem(System):
             Record: "record"
             Respond only on Activation word sequence: "respond"
         """
-        AuditorySystemModes.mode = mode
+        if mode not in self.MODES:
+            raise ValueError(f"Invalid mode '{mode}'. Must be one of: {self.MODES}")
+        self.mode = mode
 
     async def _get_response(self, message):
         """"""
-        # build context around message
+        if not self.provider:
+            raise RuntimeError("Provider not connected. Call _connect_provider() first.")
         response = await self.provider.process(message)
         return response
 

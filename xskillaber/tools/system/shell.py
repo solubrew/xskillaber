@@ -1,13 +1,43 @@
 """Shell execution tool."""
 
+# @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@||
+"""
+---
+<(META)>:
+	docid:
+	name:
+	description: >
+	version: 0.0.0.0.0.0
+	authority: filesystem
+	security: seclvl2
+	<(WT)>: -32
+"""
+# -*- coding: utf-8 -*
+# ======================================Standard Library Modules======================================================||
+from os.path import abspath, dirname, join
+import datetime as dt
 import asyncio
 import os
 import re
 from pathlib import Path
 from typing import Any
 
+# ======================================3rd Party Library Modules=====================================================||
+
+# ======================================Solutions Brewer Library Modules==============================================||
+from kahndor import kahndor
+from kahndor.logma import Logma
 from xskillaber.tools.base import Tool
 from xskillaber.utils.utilities import sanitize_command
+from xskillaber.tools.system.filesystem import WriteFileTool
+
+# ====================================================================================================================||
+here = join(dirname(__file__), "")  # ||
+log = True
+logma = Logma(__name__)
+
+# ====================================================================================================================||
+pxcfg = join(here, "_data_", ".yaml")
 
 
 class ExecTool(Tool):
@@ -227,3 +257,25 @@ class ExecTool(Tool):
                     return "Error: Command blocked by safety guard (path outside working dir)"
 
         return None
+
+
+class WriteBashFileTool(WriteFileTool):
+    """Tool to write a bash script to a file and execute it."""
+
+    def __init__(self, cfg=None):
+        """"""
+        self.config.override(kahndor.Instruct(pxcfg).select("PythonTool").override(cfg))
+
+    def execute(self):
+        """Execute Python tool logic"""
+        pass
+
+    def validate(self):
+        """Validate Bash Script tool parameters"""
+        pass
+        # implement code rules here or import them from a custom configuration
+
+
+# ====================================================================================================================||
+
+# @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@||

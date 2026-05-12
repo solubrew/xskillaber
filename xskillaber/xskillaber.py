@@ -15,16 +15,16 @@
 # ======================================Standard Library Modules======================================================||
 from __future__ import annotations
 from os.path import dirname, join
+import asyncio
+from dataclasses import dataclass
 import hashlib
 import json
 import os
 import re
 import shutil
 from pathlib import Path
-from typing import Optional, Dict, Any, Union, TYPE_CHECKING, List, Tuple, Callable, AsyncGenerator, AsyncIterable
-from os.path import abspath, dirname, join
-import datetime as dt
-import asyncio
+from typing import Optional, Any
+import yaml
 
 # ======================================3rd Party Library Modules=====================================================||
 
@@ -34,8 +34,16 @@ from kahndor.logma import Logma
 from glain.glain import Glain
 from xskillaber.utils.schema import ShadowRule, ToolCallRequest, ToolResult, ShadowResult
 from xskillaber.tools.tools import ToolCallParser, RedundancyChecker, ToolExecutor
+from xskillaber.tools.registry import ToolRegistry
 from xskillaber.mcp.mcp import MCPManager
 from xskillaber.utils.errors import ErrorHandler
+
+
+@dataclass
+class _GlainConfig:
+    """Glain integration configuration."""
+    enabled: bool = False
+    db_path: Optional[str] = None
 
 # ====================================================================================================================||
 here = join(dirname(__file__), "")  # ||
@@ -139,16 +147,29 @@ class Xskillaber:
         self._cache_metadata: dict[str, dict] = {}
         self._cache_summary: Optional[str] = None
         self._skills_indexed = False
-        self._glain_indexed_hashes: dict[str, str] = {}  # Track what's indexed
+        self._glain_indexed_hashes: dict[str, str] = {}
         self._agent_name: Optional[str] = None
         self._mode = "BLACKSHADOW"
+        self._rules: dict[str, list[ShadowRule]] = {}
+        self._config_provided = cfg is not None
+        self._config_path = os.path.expanduser(self.STANDALONE_CONFIG_PATH)
+        glain_cfg = self.config.get("glain") or {}
+        self.glain_config = _GlainConfig(
+            enabled=glain_cfg.get("enabled", False) if isinstance(glain_cfg, dict) else False,
+            db_path=glain_cfg.get("db_path") if isinstance(glain_cfg, dict) else None,
+        )
+        self.max_concurrent = 5
+        self.default_timeout = 180.0
+        self.wiggum_manager = None
         self.error_handler = ErrorHandler()
+        self.registry = ToolRegistry()
+        self.tools = self.registry
+        self.tool_parser = ToolCallParser()
         self.tool_executor = ToolExecutor(tools=self, error_handler=self.error_handler)
         self.redundancy_checker = RedundancyChecker()
-        self.registry = []
 
     @classmethod
-    def policy_init(cls, policy: Dict):
+    def policy_init(cls, policy: dict):
         """initialize skills loader from policy dictionary"""
         return cls(
             workspace=Path(policy["workspace"]),
@@ -242,37 +263,7 @@ class Xskillaber:
         Returns:
             List of results in the same order as input
         """
-        if not tool_calls:
-            return []
-
-        # Single tool - just execute it
-        if len(tool_calls) == 1:
-            result = await self._execute_one(tool_calls[0], context=context)
-            return [result]
-
-        # Categorize tools into serial and parallel groups
-        serial_calls = []
-        parallel_calls = []
-
-        for tc in tool_calls:
-            if tc.name in self.SERIAL_TOOLS:
-                serial_calls.append(tc)
-            else:
-                parallel_calls.append(tc)
-
-        results: list[ToolResult] = []
-
-        # Execute parallel tools first
-        if parallel_calls:
-            parallel_results = await self._execute_parallel(parallel_calls, context=context)
-            results.extend(parallel_results)
-
-        # Execute serial tools sequentially
-        for tc in serial_calls:
-            result = await self._execute_one(tc, context=context)
-            results.append(result)
-
-        return results
+        return await self.tool_executor.execute_all(tool_calls, context=context)
 
     @staticmethod
     def format_hint(tool_calls: list) -> str:
@@ -464,30 +455,7 @@ class Xskillaber:
         Returns:
             True if the call is redundant
         """
-        count = 0
-        for msg in reversed(messages):
-            if msg["role"] == "user":
-                break
-            if msg["role"] == "assistant" and msg.get("tool_calls"):
-                for tc in msg["tool_calls"]:
-                    func = tc.get("function", {})
-                    if func.get("name") == tool_name:
-                        try:
-                            # Handle both dict and string arguments
-                            raw_args = func.get("arguments", "{}")
-                            if isinstance(raw_args, str):
-                                prev_args = json.loads(raw_args)
-                            else:
-                                prev_args = raw_args
-
-                            if prev_args == tool_args:
-                                count += 1
-                        except (json.JSONDecodeError, TypeError):
-                            pass
-            if count >= self.max_repeats:
-                logma.debug(f"Detected redundant tool call: {tool_name} with args {tool_args}")
-                return True
-        return False
+        return self.redundancy_checker.is_redundant(messages, tool_name, tool_args)
 
     def list_skills(self, filter_unavailable: bool = True) -> list[dict[str, str]]:
         """
@@ -592,24 +560,7 @@ class Xskillaber:
             "function": {"name": str, "arguments": str (JSON)}
         }
         """
-        if not text:
-            return []
-
-        # Try each pattern in order
-        tool_calls = self._parse_xml_tags(text)
-        if tool_calls:
-            return tool_calls
-
-        tool_calls = self._parse_minimax_tags(text)
-        if tool_calls:
-            return tool_calls
-
-        tool_calls = self._parse_bash_blocks(text)
-        if tool_calls:
-            return tool_calls
-
-        tool_calls = self._parse_plain_commands(text)
-        return tool_calls
+        return self.tool_parser.parse(text)
 
     def process(self, tool_name: str, command: str, args: str = "") -> ShadowResult:
         """
@@ -978,7 +929,7 @@ class Xskillaber:
             if tool_call.name == "wiggumhammer" and self.wiggum_manager:
                 task_args = tool_call.arguments
                 task_description = task_args.get("task", "Wiggum task")
-                task_id = f"wiggum_{tool_call.id}_{int(asyncio.get_event_loop().time())}"
+                task_id = f"wiggum_{tool_call.id}_{int(asyncio.get_running_loop().time())}"
 
                 # Extract context if available
                 channel = (context or {}).get("channel", "cli")
@@ -1117,13 +1068,11 @@ class Xskillaber:
         else:
             logma.warning("⚠️ Skills indexing to Glain failed or was skipped")
         logma.info("Running Sandstone health check on startup...")
-        self.mcp_manager = MCPManager()
         try:
             await self._connect_mcp()
         except BaseException as e:
             error_type = type(e).__name__
             logma.error("MCP connection failed (continuing without MCP): {}: {}", error_type, e)
-        self.tool_parser = ToolCallParser()
 
     def _is_redundant_tool_call(self, messages: list[dict], name: str, args: dict) -> bool:
         """Check if the same tool call with same args was just made."""
@@ -1355,22 +1304,6 @@ class Xskillaber:
             return data.get("ladyol", data.get("senbot", {})) if isinstance(data, dict) else {}
         except (json.JSONDecodeError, TypeError):
             return {}
-
-        self.tool_executor = ToolExecutor(
-            tools=self.tool_manager,
-            error_handler=self.error_handler,
-            wiggum_manager=self.wiggum_manager,
-        )
-        self.redundancy_checker = RedundancyChecker()
-        logma.info(f"Memory Consolidation Manager with config: {self.memory_window}")
-        # Memory consolidation manager
-        self.memory_consolidation = MemoryConsolidationManager(
-            memory=self.memory,
-            provider=provider,
-            model=self.model,
-            memory_window=self.memory_window,
-            consolidation_timeout=float(self.llm_timeout) if self.llm_timeout else 60.0,
-        )
 
     def _parse_plain_commands(self, text: str) -> list[dict[str, Any]]:
         """Parse plain command lines as exec tool calls."""

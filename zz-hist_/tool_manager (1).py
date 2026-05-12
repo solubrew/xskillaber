@@ -275,7 +275,7 @@ class ToolManager:
         if not process_manager:
             return
 
-        from xskillaber.tools.system.process_status import ProcessStatusTool
+        from xskillaber.tools.system.process import ProcessStatusTool
 
         self.registry.register(ProcessStatusTool(process_manager=process_manager))
         logger.info("ProcessStatusTool registered")

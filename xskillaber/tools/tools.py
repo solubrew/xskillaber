@@ -17,7 +17,6 @@ from os.path import abspath, dirname, join
 import datetime as dt
 import asyncio
 import json
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional
 import re
 
@@ -27,6 +26,7 @@ import re
 from kahndor import kahndor
 from kahndor.logma import Logma
 from xskillaber.utils.errors import ErrorHandler
+from xskillaber.utils.schema import ToolResult
 
 # ====================================================================================================================||
 here = join(dirname(__file__), "")  # ||
@@ -35,18 +35,6 @@ logma = Logma(__name__)
 
 # ====================================================================================================================||
 pxcfg = join(here, "_data_", "tools.yaml")
-
-
-@dataclass
-class ToolResult:
-    """Result of a tool execution."""
-
-    tool_call_id: str
-    tool_name: str
-    success: bool
-    content: str | None = None
-    error: str | None = None
-    retry: bool = False  # Whether this error is retryable
 
 
 class RedundancyChecker:
@@ -230,7 +218,7 @@ class ToolExecutor:
             if tool_call.name == "wiggumhammer" and self.wiggum_manager:
                 task_args = tool_call.arguments
                 task_description = task_args.get("task", "Wiggum task")
-                task_id = f"wiggum_{tool_call.id}_{int(asyncio.get_event_loop().time())}"
+                task_id = f"wiggum_{tool_call.id}_{int(asyncio.get_running_loop().time())}"
 
                 # Extract context if available
                 channel = (context or {}).get("channel", "cli")
