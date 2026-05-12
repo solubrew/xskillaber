@@ -23,6 +23,8 @@ from kahndor import kahndor
 from kahndor.logma import Logma
 from xskillaber.systems.systems import System
 from xskillaber.tools.auditory import MicrophoneTool, AudioPlaybackTool
+from thunderclap.thunderclap import Thunderclap
+
 # ====================================================================================================================||
 here = join(dirname(__file__), "")  # ||
 log = True
@@ -39,25 +41,52 @@ class AuditorySystem(System):
         """"""
         super().__init__(name, **kwargs)
         self.provider = None
+        self.audio_capture = None
+        self.audio_playback = None
+        self.thunderclap = Thunderclap()
 
-    def connect_provider(self, provider):
+    def _connect_provider(self, provider):
         """"""
         self.provider = provider
 
+    def _connect_capture_tool(self):
+        self.audio_capture = MicrophoneTool()
+
+    def _connect_playback_tool(self):
+        self.audio_playback = AudioPlaybackTool()
+
     def listen(self):
         """"""
-        self.audio_caputure = MicrophoneTool()
+        input_message = self.transcribe(self.audio_capture.record())
+        return input_message
 
-    def speak(self):
+    async def run(self):
+        input_message = await self.listen()
+        self.speak(self._get_response(input_message))
+
+    def speak(self, response: str, **kwargs):
         """"""
-        self.audio_playback = AudioPlaybackTool()
+        self.audio_playback.play(response, **kwargs)
 
     def transcribe(self, audio_file: str, **kwargs):
         """"""
+        message = self.thunderclap.transcribe(audio_file, **kwargs)
+        return message
 
+    def set_mode(self, mode):
+        """
+        The AuditorySystem can be in one of the following modes:
+            Listen and Respond: "listen"
+            Record: "record"
+            Respond only on Activation word sequence: "respond"
+        """
+        AuditorySystemModes.mode = mode
 
-    def _get_response(self):
-
+    async def _get_response(self, message):
+        """"""
+        # build context around message
+        response = await self.provider.process(message)
+        return response
 
 
 # ====================================================================================================================||
