@@ -42,8 +42,10 @@ from xskillaber.utils.errors import ErrorHandler
 @dataclass
 class _GlainConfig:
     """Glain integration configuration."""
+
     enabled: bool = False
     db_path: Optional[str] = None
+
 
 # ====================================================================================================================||
 here = join(dirname(__file__), "")  # ||
@@ -884,6 +886,49 @@ class Xskillaber:
             result = result.replace(placeholder, value)
 
         return result
+
+    async def _execute_tools_parallel(self, tool_calls: list, messages: list[dict]) -> list:
+        """
+        Execute tools with parallel support.
+
+        Special handling for:
+        - Redundant calls (skip)
+        - Wiggum (spawn sub-agent)
+        - Independent tools (parallel)
+        - Serial tools (sequential)
+        """
+        # Filter out redundant calls
+        active_calls = []
+        redundant_results = {}
+        for i, tc in enumerate(tool_calls):
+            if self._is_redundant_tool_call(messages, tc.name, tc.arguments):
+                logma.warning("Skipping redundant tool call: {}({})", tc.name, tc.arguments)
+                redundant_results[i] = ToolResult(
+                    tool_call_id=tc.id,
+                    tool_name=tc.name,
+                    success=False,
+                    error=f"Error: Redundant tool call detected. You have already called {tc.name} with these arguments recently. Please try a different approach or verify the results of previous calls.",
+                    retry=False,
+                )
+            else:
+                active_calls.append((i, tc))
+        if not active_calls:
+            # All calls were redundant
+            return [redundant_results[i] for i in range(len(tool_calls))]
+        # Execute non-redundant calls
+        context = {
+            "channel": getattr(self, "_current_channel", "cli"),
+            "chat_id": getattr(self, "_current_chat_id", "direct"),
+        }
+        execution_calls = [tc for _, tc in active_calls]
+        executed_results = await self.tool_executor.execute_all(execution_calls, context=context)
+        # Merge results back in original order
+        final_results = [None] * len(tool_calls)
+        for i, result in redundant_results.items():
+            final_results[i] = result
+        for (original_idx, _), result in zip(active_calls, executed_results):
+            final_results[original_idx] = result
+        return final_results
 
     async def _execute_parallel(
         self,
