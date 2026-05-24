@@ -121,13 +121,7 @@ class Xskillaber:
         # TODO: add more patterns for other tools how to make this dynamic but still safe?
     ]
 
-    def __init__(
-        self,
-        workspace: Path,
-        builtin_skills_dir: Optional[Path] = None,
-        memory_manager=None,
-        cfg: Optional[dict] = None,
-    ):
+    def __init__(self, memory, workspace: Path, builtin_skills_dir: Optional[Path] = None, cfg: Optional[dict] = None):
         """
                 Initialize ShadowTool.
 
@@ -143,7 +137,7 @@ class Xskillaber:
         self.workspace = workspace
         self.workspace_skills = workspace / "skills"
         self.builtin_skills = builtin_skills_dir
-        self.memory_manager = memory_manager
+        self.memory_manager = memory
         self.mcp_manager = MCPManager(self.memory_manager)
         self._cache_skills: Optional[list[dict[str, str]]] = None
         self._cache_metadata: dict[str, dict] = {}
