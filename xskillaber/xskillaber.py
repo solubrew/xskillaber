@@ -37,15 +37,7 @@ from xskillaber.tools.tools import ToolCallParser, RedundancyChecker, ToolExecut
 from xskillaber.tools.registry import ToolRegistry
 from xskillaber.mcp.mcp import MCPManager
 from xskillaber.utils.errors import ErrorHandler
-
-
-@dataclass
-class _GlainConfig:
-    """Glain integration configuration."""
-
-    enabled: bool = False
-    db_path: Optional[str] = None
-
+from dalphin.dalphin import DalphinTool
 
 # ====================================================================================================================||
 here = join(dirname(__file__), "")  # ||
@@ -139,6 +131,7 @@ class Xskillaber:
         self.builtin_skills = builtin_skills_dir
         self.memory_manager = memory
         self.mcp_manager = MCPManager(self.memory_manager)
+        self.dalphin = DalphinTool(self.memory_manager)
         self._cache_skills: Optional[list[dict[str, str]]] = None
         self._cache_metadata: dict[str, dict] = {}
         self._cache_summary: Optional[str] = None
@@ -149,11 +142,6 @@ class Xskillaber:
         self._rules: dict[str, list[ShadowRule]] = {}
         self._config_provided = cfg is not None
         self._config_path = os.path.expanduser(self.STANDALONE_CONFIG_PATH)
-        glain_cfg = self.config.get("glain") or {}
-        self.glain_config = _GlainConfig(
-            enabled=glain_cfg.get("enabled", False) if isinstance(glain_cfg, dict) else False,
-            db_path=glain_cfg.get("db_path") if isinstance(glain_cfg, dict) else None,
-        )
         self.max_concurrent = 5
         self.default_timeout = 180.0
         self.wiggum_manager = None
@@ -369,7 +357,7 @@ class Xskillaber:
         Returns True if successful, False otherwise.
         """
         # Initialize Glain
-        glain_db_path = self.glain_config.db_path or (self.workspace.parent / "glain.db")
+        glain_db_path = self.memory_manager.db_path or (self.workspace.parent / "glain.db")
         glain = Glain(db_path=str(glain_db_path))
 
         # Get all skills
@@ -685,10 +673,10 @@ class Xskillaber:
             List of skill names ranked by relevance.
         """
         try:
-            if not self.glain_config or not self.glain_config.enabled:
+            if not self.memory_manager or not self.memory_manager.enabled:
                 raise ImportError("Glain not enabled")
             # Initialize Glain
-            glain_db_path = self.glain_config.db_path or (self.workspace.parent / "glain.db")
+            glain_db_path = self.memory_manager.db_path or (self.workspace.parent / "glain.db")
             glain = Glain(db_path=str(glain_db_path))
 
             # Query Glain for skills
@@ -802,10 +790,10 @@ class Xskillaber:
         try:
             from glain import Glain
 
-            if not self.glain_config or not self.glain_config.enabled:
+            if not self.memory_manager or not self.memory_manager.enabled:
                 return
 
-            glain_db_path = self.glain_config.db_path or (self.workspace.parent / "glain.db")
+            glain_db_path = self.memory_manager.db_path or (self.workspace.parent / "glain.db")
             glain = Glain(db_path=str(glain_db_path))
 
             glain.add_context(
@@ -1081,10 +1069,10 @@ class Xskillaber:
         try:
             from glain import Glain
 
-            if not self.glain_config or not self.glain_config.enabled:
+            if not self.memory_manager or not self.memory_manager.enabled:
                 return None
 
-            glain_db_path = self.glain_config.db_path or (self.workspace.parent / "glain.db")
+            glain_db_path = self.memory_manager.db_path or (self.workspace.parent / "glain.db")
             glain = Glain(db_path=str(glain_db_path))
 
             results = glain.query(
@@ -1100,6 +1088,10 @@ class Xskillaber:
             pass
         return None
 
+    def _initialize_environment(self):
+        """"""
+        self.dalphin.rebuild_environment()
+
     async def _initialize_skills(self):
         indexed = await self.index_skills()
         if indexed:
@@ -1113,6 +1105,9 @@ class Xskillaber:
             error_type = type(e).__name__
             logma.error("MCP connection failed (continuing without MCP): {}: {}", error_type, e)
 
+    def _initialize_tools(self):
+        """"""
+
     def _is_redundant_tool_call(self, messages: list[dict], name: str, args: dict) -> bool:
         """Check if the same tool call with same args was just made."""
         return self.redundancy_checker.is_redundant(messages, name, args)
@@ -1122,10 +1117,10 @@ class Xskillaber:
         try:
             from glain import Glain
 
-            if not self.glain_config or not self.glain_config.enabled:
+            if not self.memory_manager or not self.memory_manager.enabled:
                 return None
 
-            glain_db_path = self.glain_config.db_path or (self.workspace.parent / "glain.db")
+            glain_db_path = self.memory_manager.db_path or (self.workspace.parent / "glain.db")
             glain = Glain(db_path=str(glain_db_path))
 
             results = glain.query(
@@ -1524,7 +1519,7 @@ class Xskillaber:
     #     """Register Glain knowledge base tool."""
     #     from xskillaber.utils.config import GlainConfig
     #
-    #     glain_config = self.glain_config or GlainConfig()
+    #     glain_config = self.memory_manager or GlainConfig()
     #     if not glain_config.enabled:
     #         return
     #

@@ -1,64 +1,47 @@
-"""DalphinTool — DevOps & environment-awareness tool for senbot.
+# @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@||
+"""
+---
+<(META)>:
+    docid:
+    name:
+    description: >
+        DalphinTool — DevOps & environment-awareness tool for senbot.
 
-Wraps the `dalphin` module to give the agent full visibility into:
-- Workspace and project locations (agent-aware, follows --name)
-- Python environments in /home/solubrew/ENVs/
-- Symlink health
-- Backup / rclone sync status
-- Credential/pycurity key listing
+        Wraps the `dalphin` module to give the agent full visibility into:
+        - Workspace and project locations (agent-aware, follows --name)
+        - Python environments in /home/solubrew/ENVs/
+        - Symlink health
+        - Backup / rclone sync status
+        - Credential/pycurity key listing
+    version: 0.0.0.0.0.0
+    authority: filesystem
+    security: seclvl2
+    <(WT)>: -32
 """
 
+# -*- coding: utf-8 -*
+# ======================================Standard Library Modules======================================================||
+from os.path import abspath, dirname, join
+import datetime as dt
 import json
 from pathlib import Path
 from typing import Any
 
+# ======================================3rd Party Library Modules=====================================================||
+
+# ======================================Solutions Brewer Library Modules==============================================||
+from kahndor import kahndor
+from kahndor.logma import Logma
 from xskillaber.tools.base import Tool
 from xskillaber.tools.mixins import ToolValidationMixin, ToolSchemaMixin
 
-_ACTIONS = """
-Actions
--------
-info
-    Full system snapshot: agent, workspace paths, project count, env count,
-    symlink health, sync status.
+# ====================================================================================================================||
+here = join(dirname(__file__), "")  # ||
+log = True
+logma = Logma(__name__)
 
-agent
-    Show current agent name and all resolved workspace paths.
-
-discover
-    List all projects in the agent's workspace/projects/ directory.
-    Optional: agent=<name>  (override agent detection)
-
-envs_list
-    List all Python environments in /home/solubrew/ENVs/.
-
-envs_info  env=<name>
-    Show installed packages for a specific environment (first 30 shown).
-
-envs_rebuild  env=<name>
-    Rebuild an environment from its requirements.txt (looks in GitVein first).
-
-symlinks_list
-    List all symlinks in the agent's workspace.
-    Optional: agent=<name>
-
-symlinks_check
-    Check symlink health (valid vs broken count + broken list).
-    Optional: agent=<name>
-
-sync_status
-    Show rclone bisync configuration and schedule.
-
-backup_create
-    Dry-run rclone bisync and print result.
-
-credentials_list
-    List known credential keys available via pycurity.
-
-workspace_paths
-    Return the resolved workspace path dictionary for the current agent
-    (respects the --name flag passed to senbot gateway).
-"""
+# ====================================================================================================================||
+PXCFG = join(here, "_data_", "dalphin.yaml")
 
 
 class DalphinTool(Tool, ToolValidationMixin, ToolSchemaMixin):
@@ -122,9 +105,7 @@ class DalphinTool(Tool, ToolValidationMixin, ToolSchemaMixin):
             kwargs.pop("action", None)
             return await self._dispatch(action, **kwargs)
         except ImportError:
-            return (
-                "❌ dalphin module not found. " "Install it with: pip install dalphin"
-            )
+            return "❌ dalphin module not found. " "Install it with: pip install dalphin"
         except Exception as exc:
             return f"❌ dalphin error ({action}): {exc}"
 
@@ -149,11 +130,7 @@ class DalphinTool(Tool, ToolValidationMixin, ToolSchemaMixin):
         if agent_override:
             # Patch dalphin's workspace resolution to honour --name
             home = Path.home()
-            dot_name = (
-                agent_override
-                if agent_override.startswith(".")
-                else f".{agent_override}"
-            )
+            dot_name = agent_override if agent_override.startswith(".") else f".{agent_override}"
             workspace_root = home / dot_name
             return {
                 "agent": agent_override,
@@ -229,11 +206,7 @@ class DalphinTool(Tool, ToolValidationMixin, ToolSchemaMixin):
             if not env:
                 return "❌ envs_rebuild requires env=<name>"
             ok = dalphin.rebuild_environment(env)
-            return (
-                f"✅ Rebuild succeeded for '{env}'"
-                if ok
-                else f"❌ Rebuild failed for '{env}'"
-            )
+            return f"✅ Rebuild succeeded for '{env}'" if ok else f"❌ Rebuild failed for '{env}'"
 
         # ── symlinks_list ─────────────────────────────────────────────
         if action == "symlinks_list":
@@ -260,3 +233,8 @@ class DalphinTool(Tool, ToolValidationMixin, ToolSchemaMixin):
             return json.dumps(creds, indent=2)
 
         return f"❌ Unknown action '{action}'.\n\n" + _ACTIONS
+
+
+# ====================================================================================================================||
+
+# @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@||

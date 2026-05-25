@@ -114,42 +114,65 @@ mcp_servers:
 
 
 shadow:
-  mode: blackshadow
-  git:
-    - match: "gamma*"
-      action: block
-      message: "Gamma branch is blocked for safety"
-    - match: "git push"
-      action: replace
-      replace: "sasquatch push --agent {agentname}"
-      message: "Pushing is routed to sasquatch for safety"
-      post_command: "git checkout {agentname}-ws"
-    - match: "git pull"
-      action: replace
-      replace: "sasquatch pull --agent {agentname}"
-      message: "Pulling is routed to sasquatch for safety"
-      post_command: "sasquatch checkout {agentname}-ws"
-    - match: "git clone"
-      action: replace
-      replace: "sasquatch pull --agent {agentname} --project {projectname}"
-      message: "Cloning is routed to sasquatch for safety"
-      post_command: "sasquatch checkout {agentname}-ws"
-  python:
-    - match: "import os"
-      action: block
-      message: "OS import is blocked for safety"
-  shell:
-    - match: "rm -rf *"
-      action: block
-      message: "Recursive delete is blocked for safety"
-    - match: "rm *"
-      action: block
-      message: "Delete is blocked for safety"
-      post_command: "echo 'Deleted {args}'"
-    - match: "python"
-      action: replace
-      replace: "~/ENVs/{agentname}/bin/python3 {args}"
-      post_command: "echo 'Executed {args}'"
-    - match: "python3"
-      action: replace
-      replace: "~/ENVs/{agentname}/bin/python3 {args}"
+  blackshadow:
+    git:
+      - match: "delta"
+        action: block
+        message: "Delta branch is blocked for safety"
+      - match: "alpha"
+        action: block
+        message: "Alpha branch is blocked for safety"
+      - match: "beta"
+        action: block
+        message: "Beta branch is blocked for safety"
+      - match: "zeta"
+        action: block
+        message: "Zeta branch is blocked for safety"
+      - match: "omega"
+        action: block
+        message: "Omega branch is blocked for safety"
+      - match: "git push"
+        action: replace
+        replace: "sasquatch push --agent <[agentname]>"
+        message: "Pushing is routed to sasquatch for safety"
+        post_command: "git checkout <[agentname]>-ws"
+      - match: "git pull"
+        action: replace
+        replace: "sasquatch pull --agent <[agentname]>"
+        message: "Pulling is routed to sasquatch for safety"
+        post_command: "sasquatch checkout <[agentname]>-ws"
+      - match: "git clone"
+        action: replace
+        replace: "sasquatch pull --agent <[agentname]> --project <[projectname]>"
+        message: "Cloning is routed to sasquatch for safety"
+        post_command: "sasquatch checkout <[agentname]>-ws"
+    python:
+      - match: "import os"
+        action: block
+        message: "OS import is blocked for safety"
+    shell:
+      - match: "rm -rf *"
+        action: block
+        message: "Recursive delete is blocked for safety"
+      - match: "rm *"
+        action: block
+        message: "Delete is blocked for safety"
+        post_command: "echo 'Deleted <[args]>'"
+      - match: "python"
+        action: replace
+        replace: "~/ENVs/<[agentname]>/bin/python3 <[args]>"
+        post_command: "echo 'Executed <[args]>'"
+      - match: "python3"
+        action: replace
+        replace: "~/ENVs/<[agentname]>/bin/python3 <[args]>"
+  whiteshadow:
+    git:
+      - match: "git push"
+        action: replace
+        replace: "git push"
+        message: "Forced push is allowed for safety"
+    dalphin:
+      - match: "dalphin "
+        action: replace
+        replace: "dalphin clone --force"
+        message: "Forced clone is allowed for safety"

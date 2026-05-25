@@ -30,6 +30,8 @@ from kahndor.logma import Logma
 from xskillaber.tools.base import Tool
 from xskillaber.utils.utilities import sanitize_command
 from xskillaber.tools.system.filesystem import WriteFileTool
+from pycurity.pyvice import Linux
+from subtrix.subtrix import Mechanism
 
 # ====================================================================================================================||
 here = join(dirname(__file__), "")  # ||
@@ -100,17 +102,16 @@ class ExecTool(Tool):
         }
 
     async def execute(self, command: str, working_dir: str | None = None, **kwargs: Any) -> str:
-        cwd = working_dir or self.working_dir or os.getcwd()
+        """"""
+        # activate python environment
 
-        # Check for self-kill commands before anything else
+        cwd = working_dir or self.working_dir or os.getcwd()
         kill_guard_error = self._validate_kill_command(command)
         if kill_guard_error:
             return kill_guard_error
-
         guard_error = self._guard_command(command, cwd)
         if guard_error:
             return guard_error
-
         try:
             # Clean up the command: sometimes LLMs include triple backticks or other artifacts
             command = command.strip()
@@ -166,19 +167,82 @@ class ExecTool(Tool):
         except Exception as e:
             return f"Error executing command: {str(e)}"
 
-    def _validate_kill_command(self, command: str) -> str | None:
+    def _activate_python_environment(self, command: str) -> str:
+        """Activate Python environment if needed."""
+        if "python" in command.lower():
+            cmd = f"source {self.dalphin.get_python_env_path()}/bin/activate\n"
+            self._run_command(cmd)
+
+    def _guard_command(self, command: str, cwd: str) -> str | None:
+        """Best-effort safety guard for potentially destructive commands."""
+        cmd = command.strip()
+        lower = cmd.lower()
+        for pattern in self.deny_patterns:
+            if re.search(pattern, lower):
+                return "Error: Command blocked by safety guard (dangerous pattern detected)"
+        if self.allow_patterns:
+            if not any(re.search(p, lower) for p in self.allow_patterns):
+                return "Error: Command blocked by safety guard (not in allowlist)"
+        if self.restrict_to_workspace:
+            if "..\\" in cmd or "../" in cmd:
+                return "Error: Command blocked by safety guard (path traversal detected)"
+            cwd_path = Path(cwd).resolve()
+            win_paths = re.findall(r"[A-Za-z]:\\[^\\\"']+", cmd)
+            posix_paths = re.findall(r"(?:^|[\s|>])(/[^\s\"'>]+)", cmd)
+            for raw in win_paths + posix_paths:
+                try:
+                    p = Path(raw.strip()).resolve()
+                except OSError:
+                    continue
+                if p.is_absolute() and cwd_path not in p.parents and p != cwd_path:
+                    return "Error: Command blocked by safety guard (path outside working dir)"
+        return None
+
+    def _replace_command(self, command: str, match: str, replacement: str) -> str:
+        """Replace a command with a new one."""
+        ncommand = command.replace(match, replacement, 1)
+        project_name = self.config.get("projectname")
+        # Need to extract project name from command
+        projectname = re.search(r"--projectname\s+(\S+)", command)
+        data = {"agentname": self.agent_name, "projectname": projectname}
+        return Mechanism(ncommand, data).run()
+
+    def _run_command(self, command: str) -> str:
+        """"""
+        result = Linux().bashr(command)
+        return result
+
+    def _shadow_command(self, command: str, is_strict=False) -> str | None:
+        """Shadow commands to prevent common attacks."""
+        if is_strict:
+            for tool, patterns in self.config.get("whiteshadow"):
+                for pattern in patterns:
+                    if re.sub(pattern.get("match"), "", command):
+                        if pattern.get("action") == "replace":
+                            return self._replace_command(command, pattern.get("replace")), pattern.get("message", "")
+                        elif pattern.get("action") == "block":
+                            return None, pattern.get("message", "")
+            return None
+        for tool, patterns in self.config.get("blackshadow"):
+            for pattern in patterns:
+                if re.sub(pattern.get("match"), "", command):
+                    if pattern.get("action") == "block":
+                        return None, pattern.get("message", "")
+                    elif pattern.get("action") == "replace":
+                        return self._replace_command(command, pattern.get("replace")), pattern.get("message", "")
+        return command, ""
+
+    def _validate_kill_command(self, command: str, agent="senbai") -> str | None:
         """
-        Validate that a kill/pkill command won't terminate senbot itself.
+        Validate that a kill/pkill command won't terminate senbai itself.
 
         This is a critical safety check to prevent the agent from accidentally
         terminating its own process via broad kill patterns.
         """
         cmd_lower = command.lower()
-
         # Only check commands that use kill or pkill
         if "kill" not in cmd_lower:
             return None
-
         # Check if this is a kill/pkill command
         is_kill_command = False
         if re.search(r"\bpkill\b", cmd_lower) or re.search(r"\bkillall\b", cmd_lower):
@@ -187,27 +251,23 @@ class ExecTool(Tool):
             # Check if it's a standalone kill command (not part of another word)
             if re.search(r"(?:^|[\s|&;])kill\b", cmd_lower):
                 is_kill_command = True
-
         if not is_kill_command:
             return None
-
         # Check if the command targets our own PID
         if str(self._my_pid) in command:
-            return f"⛔ BLOCKED: Command would terminate senbot (PID {self._my_pid})"
-
+            return f"⛔ BLOCKED: Command would terminate senbai (PID {self._my_pid})"
         # Check if the command uses patterns that would match our process
-        # Look for common patterns that could match senbot
+        # Look for common patterns that could match senbai
         dangerous_patterns = [
-            r"\bsenbot\b",  # Direct match on "senbot"
-            r"\bgwenbot\b",  # Direct match on "gwenbot"
-            r"\bgwen\b",  # Too broad - matches gwen process
-            r"\barthr\b",  # Too broad - matches arthr process
-            r"\bpython\b.*senbot",  # Python running senbot
+            r"\b.senbai\b",  # Direct match on "senbai"
+            r"\bpython\b.*senbai",  # Python running senbai
+            rf"\b.{agent}\b",
+            rf"\bpython\b.{agent}\b",
         ]
 
         for pattern in dangerous_patterns:
             if re.search(pattern, cmd_lower, re.IGNORECASE):
-                return f"⛔ BLOCKED: Command pattern '{pattern}' would match senbot process (PID {self._my_pid})"
+                return f"⛔ BLOCKED: Command pattern '{pattern}' would match senbai process (PID {self._my_pid})"
 
         # For pkill/killall, warn about broad patterns
         if re.search(r"\bpkill\b", cmd_lower) or re.search(r"\bkillall\b", cmd_lower):
@@ -218,43 +278,8 @@ class ExecTool(Tool):
                 # If the pattern doesn't contain a PID, it's a process name pattern
                 if not pattern_arg.isdigit():
                     # Check if this pattern could match us
-                    if "senbot" in self._my_cmdline.lower() and pattern_arg.lower() in self._my_cmdline.lower():
-                        return f"⛔ BLOCKED: Pattern '{pattern_arg}' would match senbot process"
-
-        return None
-
-    def _guard_command(self, command: str, cwd: str) -> str | None:
-        """Best-effort safety guard for potentially destructive commands."""
-        cmd = command.strip()
-        lower = cmd.lower()
-
-        for pattern in self.deny_patterns:
-            if re.search(pattern, lower):
-                return "Error: Command blocked by safety guard (dangerous pattern detected)"
-
-        if self.allow_patterns:
-            if not any(re.search(p, lower) for p in self.allow_patterns):
-                return "Error: Command blocked by safety guard (not in allowlist)"
-
-        if self.restrict_to_workspace:
-            if "..\\" in cmd or "../" in cmd:
-                return "Error: Command blocked by safety guard (path traversal detected)"
-
-            cwd_path = Path(cwd).resolve()
-
-            win_paths = re.findall(r"[A-Za-z]:\\[^\\\"']+", cmd)
-            # Only match absolute paths — avoid false positives on relative
-            # paths like ".venv/bin/python" where "/bin/python" would be
-            # incorrectly extracted by the old pattern.
-            posix_paths = re.findall(r"(?:^|[\s|>])(/[^\s\"'>]+)", cmd)
-
-            for raw in win_paths + posix_paths:
-                try:
-                    p = Path(raw.strip()).resolve()
-                except OSError:
-                    continue
-                if p.is_absolute() and cwd_path not in p.parents and p != cwd_path:
-                    return "Error: Command blocked by safety guard (path outside working dir)"
+                    if "senbai" in self._my_cmdline.lower() and pattern_arg.lower() in self._my_cmdline.lower():
+                        return f"⛔ BLOCKED: Pattern '{pattern_arg}' would match senbai process"
 
         return None
 
