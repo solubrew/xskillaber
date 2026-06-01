@@ -814,12 +814,6 @@ class Xskillaber:
                 return False
         return True
 
-    def _clear_cache(self):
-        """Clear the skills cache."""
-        self._cache_skills = None
-        self._cache_metadata = {}
-        self._cache_summary = None
-
     def _clean_parameter_value(self, value: str) -> str:
         """Clean parameter value from markdown blocks and tags."""
         clean_val = value.strip()
@@ -839,35 +833,15 @@ class Xskillaber:
 
         return clean_val
 
+    def _clear_cache(self):
+        """Clear the skills cache."""
+        self._cache_skills = None
+        self._cache_metadata = {}
+        self._cache_summary = None
+
     async def _connect_mcp(self) -> None:
         """Connect to configured MCP servers (one-time, lazy)."""
         await self.mcp_manager.connect(self.tools)
-
-    def _expand_template(self, template: str, command: str = "", args: str = "") -> str:
-        """
-        Expand placeholders in a template string.
-
-        Args:
-            template: Template string with placeholders.
-            command: Full original command.
-            args: Arguments portion of command.
-
-        Returns:
-            Expanded string.
-        """
-        agent = self.get_agent_name()
-
-        replacements = {
-            "{agent}": agent,
-            "{command}": command,
-            "{args}": args,
-        }
-
-        result = template
-        for placeholder, value in replacements.items():
-            result = result.replace(placeholder, value)
-
-        return result
 
     async def _execute_tools_parallel(self, tool_calls: list, messages: list[dict]) -> list:
         """
@@ -1040,10 +1014,31 @@ class Xskillaber:
                 retry=info.should_retry,
             )
 
-    def _get_skill_meta(self, name: str) -> dict:
-        """Get metadata for a skill (cached in frontmatter)."""
-        meta = self.get_skill_metadata(name) or {}
-        return self._parse_metadata(meta.get("metadata", ""))
+    def _expand_template(self, template: str, command: str = "", args: str = "") -> str:
+        """
+        Expand placeholders in a template string.
+
+        Args:
+            template: Template string with placeholders.
+            command: Full original command.
+            args: Arguments portion of command.
+
+        Returns:
+            Expanded string.
+        """
+        agent = self.get_agent_name()
+
+        replacements = {
+            "{agent}": agent,
+            "{command}": command,
+            "{args}": args,
+        }
+
+        result = template
+        for placeholder, value in replacements.items():
+            result = result.replace(placeholder, value)
+
+        return result
 
     def _get_missing_requirements(self, skill_meta: dict) -> str:
         """Get a description of missing requirements."""
@@ -1063,6 +1058,11 @@ class Xskillaber:
         if meta and meta.get("description"):
             return meta["description"]
         return name  # Fallback to skill name
+
+    def _get_skill_meta(self, name: str) -> dict:
+        """Get metadata for a skill (cached in frontmatter)."""
+        meta = self.get_skill_metadata(name) or {}
+        return self._parse_metadata(meta.get("metadata", ""))
 
     def _get_summary_from_glain(self) -> Optional[str]:
         """Get cached skills summary from Glain."""
@@ -1092,6 +1092,9 @@ class Xskillaber:
         """"""
         self.dalphin.rebuild_environment()
 
+    def _initialize_tools(self):
+        """"""
+
     async def _initialize_skills(self):
         indexed = await self.index_skills()
         if indexed:
@@ -1104,9 +1107,6 @@ class Xskillaber:
         except BaseException as e:
             error_type = type(e).__name__
             logma.error("MCP connection failed (continuing without MCP): {}: {}", error_type, e)
-
-    def _initialize_tools(self):
-        """"""
 
     def _is_redundant_tool_call(self, messages: list[dict], name: str, args: dict) -> bool:
         """Check if the same tool call with same args was just made."""
@@ -1206,54 +1206,44 @@ class Xskillaber:
         except re.error:
             return False
 
-    def _parse_xml_tags(self, text: str) -> list[dict[str, Any]]:
-        """Parse XML-style tool calls (both <tool_call name="..."> and <tool_name ...>)."""
+    def _parse_bash_blocks(self, text: str) -> list[dict[str, Any]]:
+        """Parse bash/sh code blocks as exec tool calls."""
         tool_calls = []
 
-        # 1. Standard <tool_call name="..."> tags
-        matches = re.findall(
-            r'<tool_call name="([^"]*)"([^>]*)>([\s\S]*?)(?:</tool_call>|(?=<tool_call|<minimax:tool_call|$))',
+        # Handle both closed and unclosed blocks
+        bash_blocks = re.findall(
+            r"```(?:bash|sh)\n([\s\S]*?)(?:\n```|\n</parameter>|\n</invoke>|\n```$|\n$)",
             text,
         )
-        for i, (name, attrs_str, content) in enumerate(matches):
-            if not name:
+
+        for i, block in enumerate(bash_blocks):
+            content = block.strip()
+            if not content:
                 continue
-            self._process_xml_match(tool_calls, name, attrs_str, content, f"xml_{name}_{i}")
 
-        # 2. Tool name as tag: <write_file path="..."> or <write_file>...</write_file>
-        # We only look for known tool-like patterns to avoid matching random XML/HTML
-        # We also support mcp_ prefixed tools
-        tool_names_pattern = (
-            r"write_file|read_file|exec|list_dir|edit_file|glain|mindot|wiggumhammer|web_search|mcp_\w+"
-        )
-        # Find all tags that look like tool names
-        all_tags = re.findall(rf"<({tool_names_pattern})\b", text)
-        for tool_name in set(all_tags):
-            # Match <tool_name ... /> or <tool_name ...>...</tool_name>
-            # Pattern: <name (attrs) (> (content) </name> | />)
-            # For unclosed tags, we stop at the next tag or end of string.
-            # We must NOT match > inside attributes.
-            # Improved pattern to handle attributes with > correctly.
-            # We allow multiple attributes and then either a self-closing /> or a >.
-            # If it's >, we look for a closing tag or end of string.
-            pattern = (
-                rf"<{tool_name}\b((?:\s+\w+=\"[^\"]*\")*)(?:\s*/>|>(?:([\s\S]*?)</{tool_name}>|([\s\S]*?)(?=<|$)))"
+            # Strip any residual tags
+            content = re.sub(r"</?(?:parameter|invoke|minimax:tool_call|tool_call).*?>", "", content).strip()
+
+            tool_calls.append(
+                {
+                    "id": f"fallback_exec_{i}",
+                    "type": "function",
+                    "function": {
+                        "name": "exec",
+                        "arguments": json.dumps({"command": content}),
+                    },
+                }
             )
-            # For unclosed tags that don't even have a closing >, we need another pattern
-            # <exec command="...
-            unclosed_pattern = rf"<{tool_name}\b((?:\s+\w+=\"[^\"]*\")*)\s*$"
-
-            matches = re.findall(pattern, text)
-            for i, (attrs_str, content_closed, content_unclosed) in enumerate(matches):
-                content = content_closed or content_unclosed or ""
-                self._process_xml_match(tool_calls, tool_name, attrs_str, content, f"tag_{tool_name}_{i}")
-
-            if not matches:
-                unclosed_matches = re.findall(unclosed_pattern, text)
-                for i, attrs_str in enumerate(unclosed_matches):
-                    self._process_xml_match(tool_calls, tool_name, attrs_str, "", f"tag_unc_{tool_name}_{i}")
 
         return tool_calls
+
+    def _parse_metadata(self, raw: str) -> dict:
+        """Parse skill metadata JSON from frontmatter."""
+        try:
+            data = json.loads(raw)
+            return data.get("ladyol", data.get("senbot", {})) if isinstance(data, dict) else {}
+        except (json.JSONDecodeError, TypeError):
+            return {}
 
     def _parse_minimax_tags(self, text: str) -> list[dict[str, Any]]:
         """Parse minimax-style XML tool call tags (including malformed)."""
@@ -1299,45 +1289,6 @@ class Xskillaber:
                 )
 
         return tool_calls
-
-    def _parse_bash_blocks(self, text: str) -> list[dict[str, Any]]:
-        """Parse bash/sh code blocks as exec tool calls."""
-        tool_calls = []
-
-        # Handle both closed and unclosed blocks
-        bash_blocks = re.findall(
-            r"```(?:bash|sh)\n([\s\S]*?)(?:\n```|\n</parameter>|\n</invoke>|\n```$|\n$)",
-            text,
-        )
-
-        for i, block in enumerate(bash_blocks):
-            content = block.strip()
-            if not content:
-                continue
-
-            # Strip any residual tags
-            content = re.sub(r"</?(?:parameter|invoke|minimax:tool_call|tool_call).*?>", "", content).strip()
-
-            tool_calls.append(
-                {
-                    "id": f"fallback_exec_{i}",
-                    "type": "function",
-                    "function": {
-                        "name": "exec",
-                        "arguments": json.dumps({"command": content}),
-                    },
-                }
-            )
-
-        return tool_calls
-
-    def _parse_metadata(self, raw: str) -> dict:
-        """Parse skill metadata JSON from frontmatter."""
-        try:
-            data = json.loads(raw)
-            return data.get("ladyol", data.get("senbot", {})) if isinstance(data, dict) else {}
-        except (json.JSONDecodeError, TypeError):
-            return {}
 
     def _parse_plain_commands(self, text: str) -> list[dict[str, Any]]:
         """Parse plain command lines as exec tool calls."""
@@ -1409,6 +1360,55 @@ class Xskillaber:
                 if rule.enabled and rule.match:
                     rules[tool_name].append(rule)
         return rules
+
+    def _parse_xml_tags(self, text: str) -> list[dict[str, Any]]:
+        """Parse XML-style tool calls (both <tool_call name="..."> and <tool_name ...>)."""
+        tool_calls = []
+
+        # 1. Standard <tool_call name="..."> tags
+        matches = re.findall(
+            r'<tool_call name="([^"]*)"([^>]*)>([\s\S]*?)(?:</tool_call>|(?=<tool_call|<minimax:tool_call|$))',
+            text,
+        )
+        for i, (name, attrs_str, content) in enumerate(matches):
+            if not name:
+                continue
+            self._process_xml_match(tool_calls, name, attrs_str, content, f"xml_{name}_{i}")
+
+        # 2. Tool name as tag: <write_file path="..."> or <write_file>...</write_file>
+        # We only look for known tool-like patterns to avoid matching random XML/HTML
+        # We also support mcp_ prefixed tools
+        tool_names_pattern = (
+            r"write_file|read_file|exec|list_dir|edit_file|glain|mindot|wiggumhammer|web_search|mcp_\w+"
+        )
+        # Find all tags that look like tool names
+        all_tags = re.findall(rf"<({tool_names_pattern})\b", text)
+        for tool_name in set(all_tags):
+            # Match <tool_name ... /> or <tool_name ...>...</tool_name>
+            # Pattern: <name (attrs) (> (content) </name> | />)
+            # For unclosed tags, we stop at the next tag or end of string.
+            # We must NOT match > inside attributes.
+            # Improved pattern to handle attributes with > correctly.
+            # We allow multiple attributes and then either a self-closing /> or a >.
+            # If it's >, we look for a closing tag or end of string.
+            pattern = (
+                rf"<{tool_name}\b((?:\s+\w+=\"[^\"]*\")*)(?:\s*/>|>(?:([\s\S]*?)</{tool_name}>|([\s\S]*?)(?=<|$)))"
+            )
+            # For unclosed tags that don't even have a closing >, we need another pattern
+            # <exec command="...
+            unclosed_pattern = rf"<{tool_name}\b((?:\s+\w+=\"[^\"]*\")*)\s*$"
+
+            matches = re.findall(pattern, text)
+            for i, (attrs_str, content_closed, content_unclosed) in enumerate(matches):
+                content = content_closed or content_unclosed or ""
+                self._process_xml_match(tool_calls, tool_name, attrs_str, content, f"tag_{tool_name}_{i}")
+
+            if not matches:
+                unclosed_matches = re.findall(unclosed_pattern, text)
+                for i, attrs_str in enumerate(unclosed_matches):
+                    self._process_xml_match(tool_calls, tool_name, attrs_str, "", f"tag_unc_{tool_name}_{i}")
+
+        return tool_calls
 
     def _process_xml_match(
         self,
@@ -1497,209 +1497,6 @@ class Xskillaber:
     def _register(self, tool):
         """"""
         self.registry.register(tool)
-
-    # def _register_filesystem_tools(self) -> None:
-    #     """Register filesystem tools (read, write, edit, list)."""
-    #     allowed_dir = self.workspace if self.restrict_to_workspace else None
-    #     for cls in (ReadFileTool, WriteFileTool, EditFileTool, ListDirTool):
-    #         self.registry.register(cls(workspace=self.workspace, allowed_dir=allowed_dir))
-    #
-    # def _register_exec_tool(self) -> None:
-    #     """Register shell execution tool."""
-    #     exec_config = self.exec_config or ExecToolConfig()
-    #     self.registry.register(
-    #         ExecTool(
-    #             working_dir=str(self.workspace),
-    #             timeout=exec_config.timeout,
-    #             restrict_to_workspace=self.restrict_to_workspace,
-    #         )
-    #     )
-    #
-    # def _register_glain_tool(self) -> None:
-    #     """Register Glain knowledge base tool."""
-    #     from xskillaber.utils.config import GlainConfig
-    #
-    #     glain_config = self.memory_manager or GlainConfig()
-    #     if not glain_config.enabled:
-    #         return
-    #
-    #     glain_kwargs: dict = {
-    #         "db_path": str(self.workspace / glain_config.db_path),
-    #         "device": glain_config.device,
-    #         "model_name": glain_config.model_name,
-    #         "use_hybrid": glain_config.use_hybrid,
-    #         "use_overlay": glain_config.use_overlay,
-    #     }
-    #
-    #     # Setup Neo4j if configured
-    #     if self.neo4j_config and self.neo4j_config.enabled:
-    #         os.environ["NEO4J_URI"] = "bolt://192.168.1.67:7687"
-    #         os.environ["NEO4J_USERNAME"] = "neo4j"
-    #         os.environ["NEO4J_PASSWORD"] = "arthr-neo4j"
-    #
-    #     self.registry.register(GlainTool(**glain_kwargs))
-    #
-    # def _register_axn_tool(self, axn_config: "AxnConfig | None") -> None:
-    #     """Register AXN task management tool if configured."""
-    #     if not axn_config or not axn_config.enabled:
-    #         return
-    #
-    #     task_dirs = axn_config.task_dirs or [str(self.workspace / "zz-work_")]
-    #     glain_tool = self.registry.get("glain")
-    #     mindot_tool = self.registry.get("mindot")
-    #     self.registry.register(
-    #         AxnTool(
-    #             task_dirs=task_dirs,
-    #             glain_tool=glain_tool,
-    #             mindot_tool=mindot_tool,
-    #             workspace=self.workspace,
-    #         )
-    #     )
-    #     logma.info("Axn task management integrated")
-    #
-    # def _register_wiggum_tools(
-    #     self,
-    #     wiggum_config: "WiggumConfig | None",
-    #     provider: "LLMConfig | None",
-    # ) -> None:
-    #     """Register Wiggum and WiggumClock tools if configured."""
-    #     if not wiggum_config or not wiggum_config.enabled:
-    #         return
-    #
-    #     axn_tool = self.registry.get("taskaxn")
-    #     telegram_tool = self.registry.get("telegram")
-    #     glain_tool = self.registry.get("glain")
-    #
-    #     wiggum_tool = WiggumTool(
-    #         workspace=self.workspace,
-    #         max_iterations=wiggum_config.max_iterations,
-    #         model=wiggum_config.model,
-    #         llm_provider=provider,
-    #         glain_tool=glain_tool,
-    #         axn_tool=axn_tool,
-    #         telegram_tool=telegram_tool,
-    #     )
-    #     self.registry.register(wiggum_tool)
-    #     logma.info("Wiggum code development loop integrated with provider, Glain, AXN, and Telegram")
-    #
-    #     # Integrate WiggumClock (Task Decomposition)
-    #     mindot_tool = self.registry.get("mindot")
-    #     self.registry.register(WiggumClockTool(mindot_tool=mindot_tool, glain_tool=glain_tool))
-    #     logma.info("WiggumClock (wigumclock) task decomposition integrated")
-    #
-    # def _register_mindot_tool(self, mindot_config: "MindotConfig | None") -> None:
-    #     """Register MindOT decision engine tool if configured."""
-    #     from mindot import xskillaber as mindot
-    #
-    #     if hasattr(mindot, "MindOTTool"):
-    #         self.registry.register(mindot.MindOTTool())
-    #         logma.info("MindOT decision engine integrated")
-    #     else:
-    #         logma.warning("MindOT module found but MindOTTool is missing")
-    #
-    # def _register_web_tools(self) -> None:
-    #     """Register web search and fetch tools."""
-    #     self.registry.register(WebSearchTool(api_key=self.brave_api_key))
-    #     self.registry.register(WebFetchTool())
-    #
-    # def _register_message_tool(self, send_callback: Any) -> None:
-    #     """Register message sending tool."""
-    #     self.registry.register(MessageTool(send_callback=send_callback))
-    #
-    # def _register_spawn_tool(self, subagent_manager: Any, zmq_manager: Any = None) -> None:
-    #     """
-    #     Register subagent spawning tool.
-    #
-    #     Priority:
-    #     1. ZMQ-based SpawnSubagentTool (if ZMQ enabled) - non-blocking, with status tracking
-    #     2. Fallback to old SpawnTool (if no ZMQ) - local asyncio tasks
-    #
-    #     Args:
-    #         subagent_manager: The SubagentManager for fallback (old spawn)
-    #         zmq_manager: The ZMQManager for ZMQ-based spawning (preferred)
-    #     """
-    #     # Use ZMQ-based spawn tool if available (Task #69)
-    #     if zmq_manager and zmq_manager.enabled:
-    #         spawn_tool = SpawnSubagentTool(zmq_manager=zmq_manager)
-    #         self.registry.register(spawn_tool)
-    #         logma.info("ZMQ-based SpawnSubagentTool registered (non-blocking)")
-    #     else:
-    #         # Fallback to old spawn tool
-    #         self.registry.register(SpawnTool(manager=subagent_manager))
-    #         logma.info("Fallback: old SpawnTool registered (local asyncio)")
-    #
-    # def _register_subagent_bus_tools(self, zmq_manager: Any) -> None:
-    #     """Register SubagentBus management tools."""
-    #     if not zmq_manager:
-    #         return
-    #
-    #     from xskillaber.tools.subagent.subagent_bus import (
-    #         SubagentStatusTool,
-    #         ListSubagentsTool,
-    #         KillSubagentTool,
-    #         SubagentCompletionTool,
-    #     )
-    #     from xskillaber.tools.subagent.subagent_bus_extended import SubagentBusStatusReportTool
-    #
-    #     self.registry.register(SubagentStatusTool(zmq_manager=zmq_manager))
-    #     self.registry.register(ListSubagentsTool(zmq_manager=zmq_manager))
-    #     self.registry.register(KillSubagentTool(zmq_manager=zmq_manager))
-    #     self.registry.register(SubagentCompletionTool(zmq_manager=zmq_manager))
-    #
-    #     # Register extended status report tool (Task #71)
-    #     # This requires an AgentLoop reference which we might not have yet
-    #     # It's better to register it and set the context later or pass it if available
-    #     status_report_tool = SubagentBusStatusReportTool()
-    #     self.registry.register(status_report_tool)
-    #
-    #     logma.info("SubagentBus management tools registered including ogma protocols status reporting")
-    #
-    # def _register_experience_tool(self, experiences_store: Any) -> None:
-    #     """Register experience/learning tool."""
-    #     self.registry.register(ExperienceTool(experiences_store))
-    #
-    # def _register_cron_tool(self, cron_service: "CronService | None") -> None:
-    #     """Register cron scheduling tool if available."""
-    #     if cron_service:
-    #         self.registry.register(CronTool(cron_service))
-    #
-    # def _register_pycurity_tool(self) -> None:
-    #     """Register pycurity security utility tool."""
-    #     self.registry.register(PycurityTool(workspace=self.workspace.parent))
-    #     logma.info("Pycurity security tool registered")
-    #
-    # def _register_dalphin_tool(self) -> None:
-    #     """Register Dalphin DevOps & environment-awareness tool."""
-    #     self.registry.register(DalphinTool(workspace=self.workspace))
-    #     logma.info("Dalphin DevOps tool registered")
-    #
-    # def _register_process_status_tool(self, process_manager: Any) -> None:
-    #     """Register process status tool for long-running processes."""
-    #     if not process_manager:
-    #         return
-    #
-    #     from xskillaber.tools.system.process_status import ProcessStatusTool
-    #
-    #     self.registry.register(ProcessStatusTool(process_manager=process_manager))
-    #     logma.info("ProcessStatusTool registered")
-    #
-    # def _register_sandstone_tool(self, sandstone_manager: Any) -> None:
-    #     """Register Sandstone health check tool (Task P2-1)."""
-    #     if not sandstone_manager:
-    #         return
-    #
-    #     self.registry.register(SandstoneHealthTool(sandstone_manager=sandstone_manager))
-    #     logma.info("SandstoneHealthTool registered")
-    #
-    # def _register_titan_tool(self) -> None:
-    #     """Register Titan container management tool."""
-    #     self.registry.register(TitanTool())
-    #     logma.info("Titan container management tool registered")
-    #
-    # def _register_sasquatch_tool(self) -> None:
-    #     """Register Sasquatch package distribution tool."""
-    #     self.registry.register(SasquatchTool(workspace=self.workspace))
-    #     logma.info("Sasquatch package distribution tool registered")
 
     def _strip_frontmatter(self, content: str) -> str:
         """Remove YAML frontmatter from markdown content."""
