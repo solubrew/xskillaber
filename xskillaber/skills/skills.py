@@ -14,12 +14,12 @@
 # -*- coding: utf-8 -*
 # ======================================Standard Library Modules======================================================||
 from os.path import abspath, dirname, join
-import datetime as dt
-from importlib.metadata import packages_distributions
-import importlib.util
-import pathlib
-
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+from enum import Enum
 # ======================================3rd Party Library Modules=====================================================||
+from pydantic import BaseModel, ValidationError, Field
 
 # ======================================Solutions Brewer Library Modules==============================================||
 from kahndor import kahndor
@@ -39,7 +39,7 @@ def find_skill_folders():
     """Walk site-packages looking for skills/ subdirectories."""
     skills = []
     for path in __import__("site").getsitepackages():
-        site = pathlib.Path(path)
+        site = Path(path)
         if not site.exists():
             continue
         for skills_dir in site.rglob("skills"):
